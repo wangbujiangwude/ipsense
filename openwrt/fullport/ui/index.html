@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IP 动态感知</title>
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 40 40" width="38" height="38">
+          <circle cx="20" cy="20" r="17" fill="none" stroke="#3b82f6" stroke-width="1.5" opacity=".55"/>
+          <circle cx="20" cy="20" r="11" fill="none" stroke="#22d3ee" stroke-width="1.2" opacity=".6"/>
+          <circle cx="20" cy="20" r="4.5" fill="#3b82f6"/>
+          <path d="M20 20 L33 9" stroke="#ff4d6d" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="33" cy="9" r="2.8" fill="#ff4d6d"/>
+          <circle cx="9" cy="28" r="2.2" fill="#34d399"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>IP 动态感知</h1>
+        <p>设备访问来源 · 实时态势与溯源记录</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div class="status-pill" id="statusPill"><i></i><span>连接中…</span></div>
+      <div class="segmented" id="rangeSeg">
+        <button data-r="1h">近1小时</button>
+        <button data-r="24h" class="on">近24小时</button>
+        <button data-r="7d">近7天</button>
+        <button data-r="30d">近30天</button>
+      </div>
+      <button class="btn ghost" id="btnRefresh" title="立即刷新">刷新</button>
+      <button class="btn ghost" id="btnOrders" title="查看已标注 IP 的提交单，并复制给外部 agent 的读取提示词">提交单<span class="orders-badge" id="ordersBadge" hidden></span></button>
+      <button class="btn ghost" id="btnAbout">关于</button>
+      <button class="btn primary" id="btnSettings">设置</button>
+    </div>
+  </header>
+
+  <main>
+    <nav class="main-tabs" id="mainTabs" role="tablist" aria-label="主界面导航">
+      <button type="button" class="main-tab on" data-view="overview" role="tab" aria-selected="true"><span class="tab-no">01</span>态势总览</button>
+      <button type="button" class="main-tab" data-view="analysis" role="tab" aria-selected="false"><span class="tab-no">02</span>访问分析</button>
+      <button type="button" class="main-tab" data-view="records" role="tab" aria-selected="false"><span class="tab-no">03</span>来源记录</button>
+      <button type="button" class="main-tab" data-view="tools" role="tab" aria-selected="false"><span class="tab-no">04</span>工具配置</button>
+      <span class="main-tabs-spacer"></span>
+      <button type="button" class="layout-switch" id="btnLayout" title="在平级 Tab 与单页滚动之间切换">布局：Tab 分布</button>
+    </nav>
+    <div class="views" id="views">
+      <div class="view active" data-view="overview" id="viewOverview">
+    <section class="metrics" id="metrics">
+      <div class="metric"><span class="m-label">访问总量</span><strong id="mTotal">—</strong><span class="m-sub" id="mRate">每分钟 — 次</span></div>
+      <div class="metric"><span class="m-label">境内来源</span><strong id="mCn" class="c-green">—</strong><span class="m-sub" id="mCnSub">占比 —</span></div>
+      <div class="metric"><span class="m-label">境外来源</span><strong id="mOs" class="c-red">—</strong><span class="m-sub" id="mOsSub">占比 —</span></div>
+      <div class="metric"><span class="m-label">扫描 / 异常</span><strong id="mScan" class="c-amber">—</strong><span class="m-sub" id="mScanSub">活跃 IP — 个</span></div>
+    </section>
+    <div class="banner" id="complianceBanner">
+      <span class="dot"></span>
+      <span id="bannerText">正在读取数据源状态…</span>
+      <button class="link" id="bannerAction">去设置</button>
+    </div>
+    <!-- 1.1.21：三图合一。境外弧线 / 境内弧线 / 全球气泡各自保留原有容器、SDK 实例与
+         绘制逻辑，统一叠进一张卡片的 .map-stage；右上角 segmented 随时切换模式。
+         三个图层始终有真实宽高（SDK 初始化要求容器尺寸 > 0，display:none 会白屏），
+         只切 active 的透明度与层级，不隐藏、不重建地图实例。 -->
+    <section class="card geodist map-unified" id="geoCard">
+      <div class="card-head">
+        <div>
+          <h2 id="mapModeTitle">境外来源 · 全球视图</h2>
+          <p id="mapModeDesc">连线颜色按连接频率由冷到热 · 按国家合并 · 点击圆点打开 IP 来源画像</p>
+        </div>
+        <div class="head-right map-head-right">
+          <span class="legend" id="mapModeLegend"><i class="lg-red" id="mapModeLegendLine"></i>访问 <i class="lg-dot"></i>本机</span>
+          <span class="tag tag-red" id="mapModeTag">境外</span>
+          <div class="segmented map-mode-seg" id="mapModeSeg" role="group" aria-label="地图模式切换">
+            <button type="button" data-mode="world" class="on"
+              data-title="境外来源 · 全球视图"
+              data-desc="连线颜色按连接频率由冷到热 · 按国家合并 · 点击圆点打开 IP 来源画像"
+              data-tag="境外" data-tagcls="tag-red">境外连线</button>
+            <button type="button" data-mode="cn"
+              data-title="境内来源 · 中国视图"
+              data-desc="连线颜色按连接频率由冷到热 · 按省份合并 · 点击圆点打开 IP 来源画像"
+              data-tag="境内" data-tagcls="tag-green">境内连线</button>
+            <button type="button" data-mode="geo"
+              data-title="全球 IP 来源分布"
+              data-desc="境内与境外来源统一落在一张世界地图上 · 气泡大小与颜色表示访问次数 · 点击气泡查看该地区来源明细"
+              data-tag="全球" data-tagcls="tag-blue">全球分布</button>
+          </div>
+        </div>
+      </div>
+      <div class="map-stage" id="mapStage">
+        <div class="map-wrap map-layer active" id="worldWrap">
+          <div id="worldMap" class="tmap"></div>
+          <canvas id="worldCanvas" class="fallback"></canvas>
+          <canvas id="worldFx" class="fx-layer" aria-hidden="true"></canvas>
+          <div class="map-note" id="worldNote"></div>
+          <div class="map-stat" id="worldStat">—</div>
+          <div class="heat-legend" id="worldHeat"></div>
+        </div>
+        <div class="map-wrap map-layer" id="cnWrap">
+          <div id="cnMap" class="tmap"></div>
+          <canvas id="cnCanvas" class="fallback"></canvas>
+          <canvas id="cnFx" class="fx-layer" aria-hidden="true"></canvas>
+          <div class="map-note" id="cnNote"></div>
+          <div class="map-stat" id="cnStat">—</div>
+          <div class="heat-legend" id="cnHeat"></div>
+        </div>
+        <div class="geo-map-wrap map-layer" id="geoWrap">
+          <div id="geoMap" class="tmap"></div>
+          <canvas id="geoCanvas" class="fallback"></canvas>
+          <canvas id="geoFx" class="fx-layer" aria-hidden="true"></canvas>
+          <div class="geo-legend" id="geoLegend"></div>
+          <div class="map-note" id="geoNote">示意坐标分布 · 不绘制国界与省界，边界以官方地图为准</div>
+          <div class="map-stat" id="geoStat">—</div>
+        </div>
+        <!-- 2.0.0 B4：首帧加载遮罩，数据 / 底图就绪后由 hideMapLoading() 淡出 -->
+        <div class="map-loading" id="mapLoading" aria-hidden="true">
+          <div class="ml-ring"></div>
+          <div class="ml-txt">正在汇聚访问数据 ···</div>
+        </div>
+      </div>
+    </section>
+    <div class="row-2">
+      <section class="card">
+        <div class="card-head"><div><h2>实时访问事件</h2><p>最新来源与判定，自动滚动</p></div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="liveScope" aria-label="监控范围">
+              <option value="">全部范围</option><option value="cn">境内</option>
+              <option value="overseas">境外</option><option value="private">内网</option>
+              <option value="lan">局域网设备</option></select>
+            <span class="tag tag-blue" id="liveTag">实时</span></div></div>
+        <div class="live-list" id="liveList"><div class="empty">等待数据…</div></div>
+      </section>
+      <section class="card">
+        <div class="card-head"><div><h2>访问频率与趋势</h2><p id="trendSub">按时间桶聚合</p></div>
+          <div class="legend-btns" id="trendLegend">
+            <button data-k="all" class="on">总量</button><button data-k="cn">境内</button>
+            <button data-k="overseas">境外</button><button data-k="scan">扫描</button>
+          </div></div>
+        <div class="chart-wrap"><svg id="trendSvg" viewBox="0 0 720 240" preserveAspectRatio="none"></svg>
+          <div id="chartTip" class="chart-tip"></div></div>
+      </section>
+    </div>
+      </div>
+      <div class="view" data-view="analysis" id="viewAnalysis">
+    <!-- 1.1.2：图4 双榜界面 + 图3 统计 / 下钻功能，合并到地图正下方。
+         全页只保留这一处排名，消除「地域分布右侧 + 境内榜 + 境外榜」三份重复数据。 -->
+    <section class="card visitrank" id="rankCard">
+      <div class="card-head">
+        <div>
+          <h2>访问统计与排名</h2>
+          <p>访问次数 / 覆盖地区 / 独立 IP 合计 · 境内按省级行政区、境外按国家或地区聚合 · 点击条目下钻该地区来源 IP 明细</p>
+        </div>
+        <span class="tag tag-blue">与地图同口径</span>
+      </div>
+      <div class="geo-sum" id="rankSum"></div>
+      <div class="rank-cols">
+        <div class="rank-col">
+          <div class="rank-col-head"><h3>境内访问排名</h3><span class="tag tag-green">中国</span></div>
+          <div class="rank" id="rankCn"><div class="empty">暂无数据</div></div>
+        </div>
+        <div class="rank-col">
+          <div class="rank-col-head"><h3>境外访问排名</h3><span class="tag tag-red">境外</span></div>
+          <div class="rank" id="rankOs"><div class="empty">暂无数据</div></div>
+        </div>
+      </div>
+      <p class="rank-hint" id="rankTip"></p>
+    </section>
+    <!-- 1.1.0：协议构成 + 来路 / 受访页 / 入口页 / 终端设备，全部来自同一份 combined 日志
+         1.1.3：点卡片无缝放大；点卡片内任一条目直接放大并下钻到该条目的来源 IP 明细 -->
+    <div class="web-grid" id="webCards">
+      <section class="card mini-card" data-dim="proto">
+        <div class="card-head"><div><h2>访问协议构成</h2><p>协议与判定拆成两个维度</p></div>
+          <div class="mini-head-right"><span class="tag tag-blue">协议</span><button class="mini-expand" type="button" data-zoom title="放大查看全部条目与来源 IP">⤢</button></div></div>
+        <div class="mini-list" id="protoList"><div class="empty">暂无数据</div></div>
+        <div class="mini-sub" id="protoHint"></div>
+      </section>
+      <section class="card mini-card" data-dim="referer">
+        <div class="card-head"><div><h2>来路</h2><p>按 referer 归一化</p></div>
+          <div class="mini-head-right"><span class="tag tag-green">来源</span><button class="mini-expand" type="button" data-zoom title="放大查看全部条目与来源 IP">⤢</button></div></div>
+        <div class="mini-list" id="refList"><div class="empty">暂无数据</div></div>
+      </section>
+      <section class="card mini-card" data-dim="page">
+        <div class="card-head"><div><h2>受访页</h2><p>按去掉查询串的路径聚合</p></div>
+          <div class="mini-head-right"><span class="tag tag-blue">页面</span><button class="mini-expand" type="button" data-zoom title="放大查看全部条目与来源 IP">⤢</button></div></div>
+        <div class="mini-list" id="pageList"><div class="empty">暂无数据</div></div>
+      </section>
+      <section class="card mini-card" data-dim="entry">
+        <div class="card-head"><div><h2>入口页</h2><p>每个会话首次访问的页面</p></div>
+          <div class="mini-head-right"><span class="tag tag-amber">会话</span><button class="mini-expand" type="button" data-zoom title="放大查看全部条目与来源 IP">⤢</button></div></div>
+        <div class="mini-list" id="entryList"><div class="empty">暂无数据</div></div>
+      </section>
+      <section class="card mini-card" data-dim="device">
+        <div class="card-head"><div><h2>终端设备</h2><p>按 User-Agent 粗略归一</p></div>
+          <div class="mini-head-right"><span class="tag tag-gray">UA</span><button class="mini-expand" type="button" data-zoom title="放大查看全部条目与来源 IP">⤢</button></div></div>
+        <div class="mini-list" id="deviceList"><div class="empty">暂无数据</div></div>
+      </section>
+    </div>
+      </div>
+      <div class="view" data-view="records" id="viewRecords">
+    <section class="card records">
+      <div class="card-head">
+        <div><h2>IP 来源记录</h2><p>同秒同 IP 的多个请求合并为一行，只记录动作；路径明细点开画像查看</p></div>
+        <div class="filters">
+          <select id="fScope"><option value="">全部范围</option><option value="cn">境内</option><option value="overseas">境外</option><option value="private">内网</option><option value="lan">局域网设备</option></select>
+          <select id="fVerdict"><option value="">全部判定</option><option value="normal">正常访问</option><option value="scan">扫描探测</option><option value="attack">认证攻击</option><option value="knock">端口敲门</option></select>
+          <select id="fProto"><option value="">全部协议</option><option value="https">HTTPS</option><option value="http">HTTP</option><option value="web">Web 未识别</option><option value="ssh">SSH</option><option value="tcp">TCP</option><option value="udp">UDP</option><option value="icmp">ICMP</option></select>
+          <select id="fSource"><option value="">全部来源</option><option value="owrt_conntrack">连接跟踪</option><option value="owrt_auth">SSH 认证</option><option value="owrt_dhcp">DHCP</option><option value="owrt_dns">DNS 查询</option><option value="owrt_kernel">内核 / 防火墙</option><option value="owrt_wifi">WiFi 关联</option><option value="owrt_net">网络接口</option><option value="owrt_web">Web 访问</option><option value="owrt_samba">Samba 局域网</option><option value="router_syslog">路由器 syslog</option><option value="router_file">路由器文件</option></select>
+          <input id="fQuery" type="search" placeholder="搜索 IP / 归属 / 路径">
+          <button class="btn ghost" id="btnExport">导出 CSV</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>时间</th><th>来源</th><th>IP 地址</th><th>归属地</th><th>范围</th><th>协议</th><th>端口</th><th>判定</th><th title="同秒同 IP 的多个请求已合并；路径明细点开画像查看">动作</th></tr></thead>
+          <tbody id="recBody"><tr><td colspan="9" class="empty">加载中…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="pager"><span id="recTotal">共 0 条</span><div><button class="btn ghost" id="btnPrev">上一页</button><span id="recPage">1 / 1</span><button class="btn ghost" id="btnNext">下一页</button></div></div>
+    </section>
+      </div>
+      <div class="view" data-view="tools" id="viewTools">
+        <section class="card tools-card">
+          <div class="card-head"><div><h2>工具配置</h2><p>常用维护入口 · 设置以卡片形式弹出</p></div>
+            <span class="tag tag-blue">2.0.0</span></div>
+          <div class="tools-grid">
+            <button class="tool-tile" type="button" data-act="settings"><strong>应用设置</strong><span>数据来源 / 归属核验 / 地图与位置 / 采集策略 / 诊断反馈</span></button>
+            <button class="tool-tile" type="button" data-act="orders"><strong>提交单</strong><span>查看已标注 IP 的四区看板，复制读取提示词给外部 agent</span></button>
+            <button class="tool-tile" type="button" data-act="refresh"><strong>立即刷新</strong><span>重新拉取实时事件、地图与统计</span></button>
+            <button class="tool-tile" type="button" data-act="export"><strong>导出 CSV</strong><span>按当前筛选条件导出 IP 来源记录</span></button>
+            <button class="tool-tile" type="button" data-act="about"><strong>关于</strong><span>版本信息、数据源说明与投喂入口</span></button>
+          </div>
+          <p class="hint" style="margin:14px 0 0">主包只观测、不封禁、不改防火墙、不自动处置；处置交给外部 agent 通过 mh / fw 完成。</p>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <span id="footMap">IP 动态感知 · 离线归属库 ip2region · 底图服务：—</span>
+    <span id="footInfo">2.0.0 大版本：平级 tab / 设置卡片 / 10 渠道预警（纯外发）/ 地图 FX 与卫星底图 / Lucky 日志预留；1.1.30 起归属判定改为离线库主裁决、ip.sb 仅作参考，并过滤软件自身访问；1.1.29 起 skill 新增 mh setup 一步步引导，自动生成密钥对并配好 SSH；1.1.28 起密钥授权改为提交单右上角入口、点开才显示浮层；1.1.27 起新增密钥授权（用户可知、随时可撤销），agent 复制提示词后直接按标注执行、仅争议项二次确认，
+        处置走 fw CLI、mh 仍只改提交单状态；· 数据源：OpenWrt 连接跟踪 / 系统日志 / ubus / 路由器 syslog · 归属：离线库主裁决 + ip.sb 参考 · 协议 / 来路 / 受访页 / 入口页来自 Nginx combined 日志 · 1.1.26 起画像标注行只保留输入框，点它弹出写标注窗口完成保存；· 1.1.25 起提交单分「待处理 / 已完成 / 待撤回 / 全部」四区，读取提示词压成一句话加单独读取路径，规矩整合进 skill，AI 通过 mh 读写提交单状态（旧回执自动拒绝）；· 1.1.24 起标注输入框回归单行、点击弹出独立写标注窗口（带常用要求预设），四个弹层淡入淡出；1.1.23 起标注输入区点开放大、点击框外还原，提交单 / 关于 / 投喂入口加入弹出动画；1.1.22 起画像可给 IP 写标注并加入提交单，复制读取提示词交给外部 agent，软件永远不改防火墙设置；1.1.21 起三张地图合并为一张卡片，右上角可切换境外连线 / 境内连线 / 全球分布；1.1.20 起 IP 来源记录同秒同 IP 合并为一行、路径明细点开画像查看；1.1.19 起投喂二维码单独弹出并放大；1.1.18 起筛选范围下次打开保持、目标端口按日志证据多级补录、在线校验自动复制 IP 并支持站内查询；设置最底部可一键导出运行报错与运行日志诊断包，方便交给 AI 定位问题</span>
+  </footer>
+</div>
+
+<div class="mask" id="mask"></div>
+<!-- 1.1.3：五卡无缝放大面板。独立的遮罩与层，避免与 IP 画像抽屉抢同一套开关 -->
+<div class="zoom-mask" id="zoomMask"></div>
+<section class="card zoom-card" id="cardZoom" aria-hidden="true">
+  <div class="zoom-head">
+    <div><h2 id="zoomTitle">—</h2><p id="zoomSub">点击卡片放大，选择条目查看详细信息</p></div>
+    <div class="zoom-head-right"><span class="tag tag-blue" id="zoomTag">—</span>
+      <button class="icon-btn" id="zoomClose" type="button" title="收起">✕</button></div>
+  </div>
+  <div class="zoom-body" id="zoomBody">
+    <div class="zoom-list-wrap">
+      <div class="zoom-list-head"><span>全部条目</span><span id="zoomCount">—</span></div>
+      <div class="zoom-list" id="zoomList"></div>
+    </div>
+    <div class="zoom-detail" id="zoomDetail"><div class="empty">点击左侧任意条目，查看该条目的详细信息与来源 IP</div></div>
+  </div>
+</section>
+<aside class="drawer" id="settingsDrawer"><div class="drawer-head"><h2>设置</h2><div class="drawer-head-actions"><span class="save-badge" id="saveBadge" hidden>未保存</span><button class="btn primary btn-save-top" id="btnSaveCfg" type="button">保存配置</button><button class="icon-btn" data-close>✕</button></div></div><div class="drawer-body" id="settingsBody"></div></aside>
+<aside class="drawer" id="detailDrawer"><div class="drawer-head"><h2 id="detailTitle">IP 来源画像</h2><button class="icon-btn" data-close>✕</button></div><div class="drawer-body" id="detailBody"></div></aside>
+<!-- 1.1.18：关于弹窗。以「关于 Cloudflare 快捷隧道」的排版为模板：
+     深色卡片 + 橙色小标题 + 使用说明 / 注意事项 + 底部分隔线与开发者信息。 -->
+<div class="about-mask" id="aboutMask">
+  <section class="about-card" id="aboutCard" aria-hidden="true">
+    <div class="about-head">
+      <h2>关于 IP 动态感知</h2>
+      <button class="link" id="aboutClose" type="button">关闭</button>
+    </div>
+    <div class="about-body">
+      <p class="about-lead">只观测、不封禁、不改防火墙、不自动处置：把散落的访问与扫描日志收成一张能点的地图。</p>
+
+      <h3>使用说明</h3>
+      <ul>
+        <li>首次打开请在「设置」填地图 KEY、选底图服务商，按需开启数据源。</li>
+        <li>点地图圆点或记录表任一行，查看该 IP 的完整来源画像。</li>
+        <li>出问题时到「设置」最底部一键导出运行报错与运行日志诊断包。</li>
+      </ul>
+
+      <h3>注意事项</h3>
+      <ol>
+        <li>地图 KEY 需自行申请，未配置时只显示不绘边界的坐标散点示意。</li>
+        <li>归属结果为离线库与在线源交叉校验，仅供参考，不作处置依据。</li>
+        <li>本应用不提供实时防护，请勿用于封 IP、改防火墙或自动处置。</li>
+        <li>软件<b>永远不改防火墙设置</b>：需要处置时，在「IP 来源画像」写标注加入提交单，复制读取提示词交给外部 agent 按标注直接执行（1.1.27 起仅争议项才二次确认）。</li>
+        <li>1.1.27 起提交单可查看密钥授权（指纹 / 公钥 / 时间 / 设备），1.1.28 起入口移到右上角，点开才显示；你随时可以撤销并删除设备上的私钥。</li>
+        <li>提交 Issue 请用导出的脱敏文件，勿直接贴 config.json / events.db。</li>
+      </ol>
+
+      <div class="about-foot">
+        <div class="about-line"><span>开发者：</span><b>WangShao</b>
+          <button class="link" id="btnSponsor" type="button">【投喂入口】</button></div>
+        <div class="about-line"><span>企鹅群：</span><b>1132993836</b>
+          <button class="link" data-copy="1132993836" type="button">复制</button></div>
+        <div class="about-line"><span>Github：</span>
+          <a id="aboutGithub" href="https://github.com/wangbujiangwude/ipsense-fnos"
+             target="_blank" rel="noopener">wangbujiangwude/ipsense-fnos</a>
+          <span class="about-jump">（点击跳转到我的 GitHub 项目主页）</span></div>
+      </div>
+
+    </div>
+  </section>
+</div>
+<!-- 1.1.19：投喂二维码独立放大弹层。点击【投喂入口】后单独弹出，
+     不再挤在关于卡片里展开（那样会撑出滚动条、把标题顶出视野），图片放大约 2 倍。
+     二维码图本身已带致谢文案，不再另加图注，避免重复。 -->
+<div class="sponsor-mask" id="sponsorMask">
+  <div class="sponsor-box" id="sponsorBox" aria-hidden="true">
+    <div class="sponsor-head">
+      <span>投喂入口 · 谢谢支持</span>
+      <button class="link" id="sponsorClose" type="button">关闭</button>
+    </div>
+    <div class="sponsor-stage">
+      <img src="images/sponsor.png" alt="投喂二维码">
+    </div>
+    <p class="sponsor-tip">点击二维码外任意处、点「关闭」或按 ESC 收起</p>
+  </div>
+</div>
+<!-- 1.1.22 起：提交单弹层。应用只输出结构化证据，永远不改防火墙设置。
+     1.1.25 起：升级为四区看板（待处理 / 已完成 / 待撤回 / 全部），
+     读取提示词压成「一句话 + 读取路径」，规矩/流程搬到 skill，mh 为 agent 唯一手眼。
+     1.1.27 起：新增「密钥授权」（用户可知、随时可撤销）；agent 复制提示词后
+     直接按标注执行、仅争议项二次确认，处置走 fw CLI，mh 仍只改提交单状态。
+     1.1.28 起：密钥授权从 Tab 下方的内嵌区块改为右上角入口 + 点击浮层，
+     浮层 absolute 定位、不占弹层文档流，不同浏览器缩放下四区列表都不被挤压。 -->
+<div class="orders-mask" id="ordersMask">
+  <section class="orders-card" id="ordersCard" aria-hidden="true">
+    <div class="orders-head">
+      <div>
+        <h2>提交单</h2>
+        <p class="orders-sub">已标注的 IP 与你的要求 · 应用只观测，处置交给外部 agent</p>
+      </div>
+      <!-- 1.1.28：密钥授权入口固定在右上角「关闭」左侧，点开才显示浮层 -->
+      <div class="orders-head-actions">
+        <button type="button" class="link keyauth-entry" id="keyauthToggle"
+                aria-expanded="false" aria-controls="keyauthPanel">
+          密钥授权<span class="keyauth-count" id="keyauthCount">0</span>
+        </button>
+        <button class="link" id="ordersClose" type="button">关闭</button>
+      </div>
+    </div>
+    <div class="orders-tabs" id="ordersTabs" role="tablist">
+      <button type="button" class="orders-tab on" data-otab="pending">待处理<span class="tab-count" id="tabCountPending">0</span></button>
+      <button type="button" class="orders-tab" data-otab="done">已完成<span class="tab-count" id="tabCountDone">0</span></button>
+      <button type="button" class="orders-tab" data-otab="revert">待撤回<span class="tab-count" id="tabCountRevert">0</span></button>
+      <button type="button" class="orders-tab" data-otab="all">全部<span class="tab-count" id="tabCountAll">0</span></button>
+    </div>
+    <!-- 1.1.28：密钥授权浮层。absolute 定位、锚在右上角入口下方，不占弹层高度，
+         因此 90% / 100% / 125% 缩放下都不会挤压四区列表或把底部内容裁掉。
+         用户有权得知指纹 / 公钥 / 授权时间 / 设备，并可随时撤销
+         （删 authorized_keys 中本应用那行 + 删设备上的私钥副本）。 -->
+    <div class="keyauth-pop" id="keyauthPanel" hidden>
+      <div class="keyauth-pop-head">
+        <span>密钥授权</span>
+        <span class="keyauth-hint">用户可知 · 随时可撤销</span>
+      </div>
+      <div class="keyauth-list" id="keyauthList"><div class="empty">正在读取授权…</div></div>
+      <p class="keyauth-note">撤销会删除设备上的私钥副本与 authorized_keys 中本应用的授权行，不影响你其它密钥；撤销后 AI 需重新授权才能连接。</p>
+    </div>
+    <div class="orders-body" id="ordersList"><div class="empty">正在读取提交单…</div></div>
+    <div class="orders-foot">
+      <div class="orders-note">
+        本应用<b>永远不改防火墙设置</b>。复制提示词发给 agent 后<b>直接按你的标注执行</b>，
+        无需二次确认（仅争议项才问）；AI 用 <code>mh</code> 改提交单状态、<code>fw</code> 在 NAS 上做处置。
+        点右上角「密钥授权」可查看授权并随时撤销，撤销后 AI 立即失去连接能力。
+      </div>
+      <div class="orders-readpath">
+        <span id="ordersReadCmd">读取命令：mh read pending</span>
+        <button type="button" class="link" id="btnCopyPath">复制读取路径</button>
+      </div>
+      <div class="orders-actions">
+        <button class="btn primary" id="btnCopyPrompt" type="button">复制读取提示词</button>
+        <button class="btn ghost" id="btnOrdersClear" type="button" title="只清空提交单，不会改动任何防火墙规则">清空</button>
+      </div>
+      <div class="orders-path" id="ordersPath"></div>
+    </div>
+  </section>
+</div>
+<!-- 1.1.24：点「IP 来源画像」里的标注输入框弹出的独立写标注窗口。
+     输入框回归单行（不再在画像里原地放大），改成这里多行输入；
+     旁边预置几个「用户可能需要的操作」快捷要求，点一下把文字追加进输入框。
+     所有内容只是标注文字 / 给外部 agent 的要求，本应用永远不改防火墙设置、
+     不执行任何动作。 -->
+<div class="note-mask" id="noteMask">
+  <section class="note-card" id="noteCard" aria-hidden="true">
+    <div class="note-card-head">
+      <div>
+        <h2>给这个 IP 写标注</h2>
+        <p class="note-sub" id="noteSub"></p>
+      </div>
+      <button class="link" id="noteClose" type="button">关闭</button>
+    </div>
+    <div class="note-card-body">
+      <label class="note-field-label" for="noteDialogInput">写下你的要求（最多 500 字，只保存文字，不会执行）</label>
+      <textarea id="noteDialogInput" maxlength="500" autocomplete="off"
+        placeholder="例如：先观察 24 小时；若继续爆破，请外部 agent 评估后临时封禁并保留回滚"></textarea>
+      <div class="preset-label">常用要求 · 点一下追加到上面的输入框（可再编辑）</div>
+      <div class="preset-chips" id="notePresets">
+        <button type="button" class="preset-chip" data-preset="0">先观察 24 小时</button>
+        <button type="button" class="preset-chip" data-preset="1">持续异常再临时封禁</button>
+        <button type="button" class="preset-chip" data-preset="2">疑似误报 · 加白名单</button>
+        <button type="button" class="preset-chip" data-preset="3">交给 agent 判断</button>
+        <button type="button" class="preset-chip" data-preset="4">高危 · 优先核查</button>
+        <button type="button" class="preset-chip" data-preset="5">仅记录不处置</button>
+      </div>
+      <div class="note-dialog-tip">本应用<b>永远不改防火墙设置</b>，也不替你执行任何动作；以上内容只保存为标注，
+        随「提交单」与读取提示词交给外部 agent 自行判断与执行。</div>
+    </div>
+    <div class="note-card-foot">
+      <button class="btn primary" id="noteDialogSave" type="button">保存并加入提交单</button>
+      <button class="btn ghost" id="noteDialogCancel" type="button">取消</button>
+    </div>
+  </section>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>/*__JS__*/</script>
+</body>
+</html>

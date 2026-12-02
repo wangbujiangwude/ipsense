@@ -1,0 +1,19 @@
+[package]
+name = "ipsense-owrt"
+version = "0.2.0"
+edition = "2021"
+description = "ipsense OpenWrt port - observe-only conntrack/IP geo collector"
+license = "MIT"
+
+[[bin]]
+name = "ipsense-owrt"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[dependencies]

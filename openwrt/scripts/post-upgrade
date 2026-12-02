@@ -1,0 +1,5 @@
+#!/bin/sh
+# post-upgrade: 升级后重启服务以套用新二进制
+[ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
+[ -x /etc/init.d/ipsense ] && /etc/init.d/ipsense restart
+exit 0

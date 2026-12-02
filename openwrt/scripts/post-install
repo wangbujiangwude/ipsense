@@ -1,0 +1,6 @@
+#!/bin/sh
+# post-install: 安装后启用并启动服务（不改防火墙、不动 UCI 其他节）
+[ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
+[ -x /etc/init.d/ipsense ] && /etc/init.d/ipsense enable
+[ -x /etc/init.d/ipsense ] && /etc/init.d/ipsense start
+exit 0

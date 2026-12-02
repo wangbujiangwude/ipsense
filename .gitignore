@@ -28,3 +28,11 @@ Thumbs.db
 probe_*.py
 _shot_*.png
 _proxy_tunnel.py
+
+# OpenWrt 移植：源码 / 公钥 / feed 索引入库，二进制产物走 Release 资产
+openwrt/dist/
+openwrt/ipsense-owrt/target/
+*.rsa
+*.rsa.priv
+*.apk
+*.ipk

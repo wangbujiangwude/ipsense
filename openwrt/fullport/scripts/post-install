@@ -1,0 +1,6 @@
+#!/bin/sh
+# 只管理自身服务，不改防火墙 / 不改 dnsmasq / 不写其它应用配置
+[ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
+[ -x /etc/init.d/ipsense-full ] && /etc/init.d/ipsense-full enable
+[ -x /etc/init.d/ipsense-full ] && /etc/init.d/ipsense-full start
+exit 0

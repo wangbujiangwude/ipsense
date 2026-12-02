@@ -1,0 +1,9 @@
+# 交叉编译到 OpenWrt 25.12 (aarch64 / musl) 的链接配置。
+# 纯标准库、零 C 依赖，因此用 rustc 自带的 rust-lld + self-contained musl CRT，
+# 无需 zig / gcc / musl-cross 工具链。
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"
+rustflags = ["-C", "link-self-contained=yes"]
+
+[build]
+target = "aarch64-unknown-linux-musl"

@@ -1,0 +1,6 @@
+#!/bin/sh
+# 只管理自身服务；运行数据 /etc/ipsense/data-full 保留，不随卸载删除
+[ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
+[ -x /etc/init.d/ipsense-full ] && /etc/init.d/ipsense-full stop
+[ -x /etc/init.d/ipsense-full ] && /etc/init.d/ipsense-full disable
+exit 0
