@@ -12,6 +12,7 @@
 | 签名公钥 | `../keys/ipsense-signing.rsa.pub` | 安装前必须导入 `/etc/apk/keys/` |
 | 签名源 | `../feed/packages.adb` | 可直接作为 apk repositories 目录 |
 | 硬件矩阵采集脚本 | `../scripts/hw_matrix_probe.sh` | 实体设备到手后一条命令出 JSON |
+| 硬件矩阵报告 | `../../build/openwrt-hardware-matrix.html` | 已生成：实测环境 2 个（均为 QEMU）、实体路由器 0 台、判定标准与待补清单 |
 
 ## 还需要你拍板 / 由你操作
 
@@ -22,7 +23,8 @@
 3. **ASU**：它是「把包打进固件镜像」的构建服务，不是应用商店；
    需要上游 packages feed 收录 `ipsense-owrt`，再由 ASU 构建，当前不在本仓库能完成的范围内。
 4. **签名公钥分发**：上架前要确认商店的安装脚本会导入公钥，否则用户装签名包会报 `UNTRUSTED`。
-5. **实体设备矩阵**：目前只有 QEMU 一台实测，实体路由器上架前建议至少补 2 台（见硬件矩阵报告）。
+5. **实体设备矩阵**：实测环境 2 个均为 QEMU 虚拟机，**实体路由器 0 台**；上架前建议至少补 2 台（见硬件矩阵报告与判定标准）。
+6. **签名源 URL 已生效**：`openwrt/` 已入 `main`，`README.md` 里的 `raw.githubusercontent.com/.../openwrt/feed` 现在可访问；但本仓库未配置 GitHub Pages / CDN，正式上架仍建议换成商店或自建源地址。
 
 ## 建议顺序
 

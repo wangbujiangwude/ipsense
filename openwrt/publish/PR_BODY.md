@@ -41,7 +41,7 @@ apk add ipsense-owrt-full          # 解 world 钉住
   （无 `Collected errors`、无 `wfopen`、xdb 逐字节一致、防火墙行数不变）；
   期间修正了两处打包格式问题（`ar` → gzip tar、`data.tar.gz` 缺目录条目）。
 - 55 个 API 中 40 个 GET 逐端点实测非 404，15 个 POST-only 已做真实写入回归。
-- 硬件矩阵：目前仅 QEMU 虚拟环境实测，实体路由器待补。
+- 硬件矩阵：实测环境 2 个均为 QEMU 虚拟机，**实体路由器 0 台**；已附采集脚本与逐项判定标准，待补设备。
 
 ## 附件
 
