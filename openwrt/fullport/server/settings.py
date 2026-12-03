@@ -106,15 +106,17 @@ DEFAULTS = {
     "geo_district_api": "",
     "geo_district_field": "district",
     # 1.1.9：软件汇总日志（交给 AI 做设备防护分析）
-    # 保存目录由设置界面的 fnOS 原生文件夹选择器选定；这里只存路径，
-    # 不内置任何默认目录，也不预设用户数据位置。
+    # OpenWrt 单独适配：保存目录由「应用内目录浏览器」选定；DEFAULTS 里保持空，
+    # gateway 启动时只在用户从未设置过时填应用自有数据目录下的推荐目录。
     "summary_dir": "",
     "summary_enabled": True,         # 后台按间隔自动生成
     "summary_interval": 5,           # 分钟
     "summary_range": "24h",          # 汇总统计窗口
 }
 
-BOOL_KEYS = ("source_local_auth", "source_local_web", "source_router_syslog",
+BOOL_KEYS = ("owrt_mode", "owrt_conntrack", "owrt_logread", "owrt_samba",
+             "owrt_ubus",
+             "source_local_auth", "source_local_web", "source_router_syslog",
              "source_knock", "source_knock_app", "source_fnos_audit",
              "source_auth_rotated",
              "lan_separate", "geo_verify_enabled", "geo_verify_auto",
@@ -129,7 +131,7 @@ INT_KEYS = ("syslog_port", "web_port", "ssh_port", "keep_days", "map_refresh",
             "knock_app_port")
 FLOAT_KEYS = ("home_lat", "home_lng", "home_locate_at", "map_arc_bend")
 STR_KEYS = ("inbox_dir", "auth_log", "web_log", "kern_log", "knock_marker",
-            "knock_app_dir",
+            "knock_app_dir", "owrt_web_log",
             "map_key", "map_provider", "map_base", "lucky_web_log", "lucky_sys_log",
             "home_label", "chart_range",
             "web_scheme_override", "web_port_map", "home_ip", "home_geo",
@@ -211,7 +213,7 @@ class Settings(object):
                     if v not in ("vector", "satellite"):
                         continue
                 elif k == "summary_dir":
-                    # 1.1.9：只接受合规的 NAS 数据目录；越权路径静默忽略，
+                    # OpenWrt：只接受合规的数据目录；越权路径静默忽略，
                     # 前端另有 /api/summary/validate 给出可读原因。
                     v = str(v).strip()[:400]
                     if v and not path_allowed(v):

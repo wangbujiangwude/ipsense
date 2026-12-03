@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-"""IP 动态感知 · fnOS 原生应用后端。
+"""IP 动态感知 · OpenWrt 完整移植版后端（由 fnOS 主包移植并单独适配）。
 
-只监听 $TRIM_APPDEST/app.sock（AF_UNIX），由飞牛 nginx 把 /app/ipsense/* 转发进来。
+OpenWrt 上直连 $IPSENSE_TCP（默认 0.0.0.0:8097），不依赖 fnOS nginx 的
+AF_UNIX 转发；留空 IPSENSE_TCP 时保留主包 AF_UNIX 行为以便回溯。
 零第三方依赖：Python 3 标准库 + sqlite3 + 随包内置的 ip2region xdb。
 """
 import os
@@ -65,6 +66,9 @@ from notifier import Notifier                                         # noqa: E4
 from summary import (                                             # noqa: E402
     SummaryWriter, build_summary, write_summary, validate_dir,
     path_allowed, LATEST_NAME,
+    list_dirs as owrt_list_dirs, create_dir as owrt_create_dir,
+    ensure_default_dir as owrt_ensure_default_dir,
+    DEFAULT_SUMMARY_DIR as OWRT_DEFAULT_SUMMARY_DIR,
 )
 
 
@@ -109,6 +113,15 @@ class App(object):
     def __init__(self):
         os.makedirs(VAR_DIR, exist_ok=True)
         self.settings = Settings(CFG_PATH)
+        # OpenWrt 单独适配：飞牛版靠桌面原生选择器让用户选目录，OpenWrt 没有桌面壳。
+        # 这里只在「应用自有数据目录」里准备一个推荐目录，且只在用户从未设置过
+        # 保存位置时才填，绝不覆盖已有选择、不碰系统目录。
+        if owrt_ensure_default_dir() and not str(
+                self.settings.get("summary_dir", "") or "").strip():
+            try:
+                self.settings.update({"summary_dir": OWRT_DEFAULT_SUMMARY_DIR})
+            except Exception:
+                pass
         # 1.1.17：浏览器侧运行时报错独立落盘，不进 events.db / 主运行日志
         self.rtlog = RuntimeLog(VAR_DIR)
         self.geo = GeoResolver(DATA_DIR)
@@ -503,6 +516,20 @@ def api(app, method, path, query, body):
     if path == "/api/backfill" and method == "POST":
         app.trigger_backfill(force=True)
         return 200, {"ok": True, "msg": "历史日志回填已在后台启动，稍等片刻刷新页面"}
+    # ---- OpenWrt 单独适配：应用内目录浏览器（替代 fnOS /app-auth 选择器）----
+    # GET  /api/dirs?path=...          只读列举目录
+    # POST /api/dirs/create            在白名单数据目录内受控新建文件夹
+    if path == "/api/dirs":
+        return 200, owrt_list_dirs(p.get("path", ""))
+    if path == "/api/dirs/create" and method == "POST":
+        try:
+            payload = json.loads(body.decode("utf-8", "replace") or "{}")
+            if not isinstance(payload, dict):
+                payload = {}
+        except Exception:
+            payload = {}
+        return 200, owrt_create_dir(str(payload.get("path") or ""),
+                                    str(payload.get("name") or ""))
     # ---- 1.1.9：软件汇总日志（给 AI 做设备防护分析） ----
     if path == "/api/summary/status":
         return 200, {"ok": True, "data": app.summary.status(app.settings.all())}

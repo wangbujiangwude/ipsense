@@ -33,10 +33,10 @@ HOST, PORT = CFG["OPENWRT_HOST"], int(CFG["OPENWRT_PORT"])
 USER, PASS = CFG["OPENWRT_USER"], CFG["OPENWRT_PASS"]
 
 SIGNED = {
-    "full": DIST / "ipsense-owrt-full-0.3.0-r1-signed.apk",
+    "full": DIST / "ipsense-owrt-full-0.3.1-r1-signed.apk",
     "rust": DIST / "ipsense-owrt-0.2.0-r1-signed.apk",
 }
-UNSIGNED = DIST / "ipsense-owrt-full-0.3.0-r1.apk"
+UNSIGNED = DIST / "ipsense-owrt-full-0.3.1-r1.apk"
 REMOTE_DIR = "/tmp/ipsense-signing"
 REMOTE_APK_STATIC = "/tmp/apkstatic/sbin/apk.static"
 REMOTE_KEY = "/etc/apk/keys/ipsense-signing.rsa.pub"

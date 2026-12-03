@@ -10,7 +10,16 @@
 
 ## OpenWrt 移植
 
-**0.3.0-r1（当前版本）**
+**0.3.1-r1（当前版本）**
+
+- 🆕 保存位置改为应用内目录浏览器，不再依赖飞牛桌面保存器
+- 🆕 目录白名单改用 OpenWrt 五目录，默认汇总目录自动准备
+- 🆕 skill 新增 fw4 / banIP 处置后端，支持 TCP 直连提交单
+- 🆕 `mh setup` 增加 `--platform openwrt`，可建立密钥授权
+- 🧩 配置项补齐 `owrt_*` 归一化，诊断包路径改 OpenWrt 口径
+- 🧩 打包链与文档同步到 `0.3.1-r1`，Release 附最新 skill 包
+
+**0.3.0-r1**
 
 - 🆕 主包 UI 与 55 个 API 完整移植，独立端口 `8097`
 - 🆕 `OwrtPoller` 归一化 `logread` / `nf_conntrack` / `ubus` 事件

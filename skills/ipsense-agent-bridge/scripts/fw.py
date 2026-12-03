@@ -35,6 +35,13 @@ sudo 密码从环境变量 / 凭据文件读，绝不写入配置、日志、输
 （pip install paramiko），即便 auth=key 也一样；只有 mode=local 例外。
 这与 mh 的 key 模式（走系统 ssh -i、不依赖 paramiko）不同，安装时不要漏装。
 完整安装步骤见 SKILL.md 的「0.5 安装与首次配置」。
+
+OpenWrt 单独适配（2026-12-03）：
+  bridge.json 里 platform=openwrt 时，本文件分派到 scripts/owrt_fw.py，
+  默认后端 fw4 = UCI /etc/config/firewall 的 input REJECT 规则 + reload；
+  可选后端 banip = banIP 本地黑名单 + reload。原 fnOS native 链路一字未改，
+  红线（主包不处置、fw 不读 orders.json、只在用户标注后执行）保持不变。
+  详见 SKILL.md 第 8 节。
 """
 import argparse
 import base64
@@ -59,6 +66,27 @@ FW_SERVICE = "security_service"
 NATIVE_MEMO = "ips:"                  # fw.conf 的 memo 上限 20 字符，用短前缀
 CHANNEL = "native"                    # 唯一处置通道：飞牛原生防火墙
 IPB_SOCK = "/run/trim_ipblocker.sock"  # 仅只读探测，不参与处置
+
+
+# ---------------- OpenWrt 单独适配：后端分派（2026-12-03） ----------------
+# fnOS 的 native 后端与下面所有 _native_* 函数保持原样，一个字节都不改；
+# 只有 bridge.json 里 platform=openwrt 时才分派到 scripts/owrt_fw.py。
+def _backend_of(cfg):
+    if cfg.get("platform") != "openwrt":
+        return "native"
+    b = (os.environ.get("IPSENSE_FW_BACKEND") or
+         cfg.get("fw_backend") or "fw4").strip()
+    return b if b in ("fw4", "banip") else "fw4"
+
+
+def _owrt(ssh, cfg, pwd):
+    """返回 (owrt_fw 模块, 注入的 run)；run 与 _run 同签名，便于离线自测。"""
+    import owrt_fw
+
+    def run(cmd, sudo=True, timeout=40):
+        return _run(ssh, cfg, pwd, cmd, sudo=sudo, timeout=timeout)
+
+    return owrt_fw, run
 
 
 # ---------------- 连接 ----------------
@@ -327,9 +355,128 @@ def _prune_expired(ssh, cfg, pwd, st, dry=False):
     return changed
 
 
+# ---------------- OpenWrt 子命令（与 fnOS native 完全分叉） ----------------
+def _owrt_close(ssh):
+    if ssh:
+        ssh.close()
+
+
+def _owrt_status(ssh, cfg, pwd, be):
+    mod, run = _owrt(ssh, cfg, pwd)
+    backends = mod.probe(run, be)
+    st = mod.load_state(run)
+    if mod.prune_expired(run, be, st):
+        mod.save_state(run, st)
+    rules = mod.list_rules(run, be, st)
+    _owrt_close(ssh)
+    return mh.emit({
+        "ok": True, "platform": "openwrt",
+        "mode": cfg.get("mode", "ssh"), "auth": cfg.get("auth", "key"),
+        "channel": be, "backends": backends,
+        "active_rules": rules, "rules": st["rules"],
+        "native_persistent": be == "fw4",
+        "note": ("OpenWrt 单独适配：fw4 UCI /etc/config/firewall 落盘、"
+                 "/etc/init.d/firewall reload 生效；不下发 nft 直写规则、"
+                 "不读 orders.json、主包不参与处置。"
+                 if be == "fw4" else
+                 "OpenWrt 单独适配：banIP 本地黑名单（共享文件，只动本工具登记的 IP）"),
+        "ttl_note": "临时封禁无后台脚本，由 fw status / fw list 按 expires 惰性补删",
+    })
+
+
+def _owrt_list(ssh, cfg, pwd, be):
+    mod, run = _owrt(ssh, cfg, pwd)
+    st = mod.load_state(run)
+    if mod.prune_expired(run, be, st):
+        mod.save_state(run, st)
+    rules = mod.list_rules(run, be, st)
+    _owrt_close(ssh)
+    return mh.emit({"ok": True, "platform": "openwrt", "channel": be,
+                    "rules": st["rules"], "native_rules": rules,
+                    "now": datetime.datetime.now().astimezone().isoformat(
+                        timespec="seconds")})
+
+
+def _owrt_dry(be, ip, ttl, permanent, reason):
+    import owrt_fw
+    return mh.emit({"ok": True, "dry_run": True, "platform": "openwrt",
+                    "channel": be, "ip": ip, "ttl": ttl,
+                    "permanent": permanent, "reason": reason or "",
+                    "would_run": owrt_fw.dry_plan(be, ip, ttl),
+                    "native_plan": ("OpenWrt fw4 UCI 单通道：规则落盘、重启保持、"
+                                    "LuCI 可见" if be == "fw4" else
+                                    "OpenWrt banIP 本地黑名单 + reload")})
+
+
+def _owrt_ban(a, ssh, cfg, pwd, be, ip, ttl, permanent):
+    mod, run = _owrt(ssh, cfg, pwd)
+    r = mod.add(run, be, ip)
+    if not r["ok"]:
+        _owrt_close(ssh)
+        sys.stderr.write("封禁失败（OpenWrt %s）：%s\n" % (be, r["note"]))
+        return 1
+    rl = mod.reload(run, be)
+    st = mod.load_state(run)
+    st["rules"] = [x for x in st["rules"] if x.get("ip") != ip]
+    st["rules"].append({
+        "ip": ip, "ttl": ttl, "permanent": permanent,
+        "reason": a.reason or "", "channel": be, "platform": "openwrt",
+        "created": int(time.time()),
+        "expires": 0 if permanent else int(time.time()) + ttl,
+        "created_at": datetime.datetime.now().astimezone().isoformat(
+            timespec="seconds"),
+        "preexisting": r["preexisting"],
+    })
+    mod.save_state(run, st)
+    _owrt_close(ssh)
+    return mh.emit({"ok": True, "platform": "openwrt", "channel": be,
+                    "ip": ip, "ttl": ttl, "permanent": permanent,
+                    "reason": a.reason or "", "native": True,
+                    "native_note": r["note"], "native_reload": rl["note"],
+                    "reload_ok": rl["ok"],
+                    "rollback": "fw unban %s" % ip,
+                    "ttl_note": ("OpenWrt 无 TTL 后台脚本，由 fw status/list 惰性补删"
+                                 if ttl > 0 else "")})
+
+
+def _owrt_dry_unban(be, ip):
+    import owrt_fw
+    return mh.emit({
+        "ok": True, "dry_run": True, "platform": "openwrt",
+        "channel": be, "ip": ip,
+        "would_run": [
+            ("按 name='%s' 精确 uci delete 并 uci commit（不碰其它规则）" %
+             owrt_fw.rule_name(ip)) if be == "fw4" else
+            ("grep -Fxv %s %s（只删本工具登记的行）" %
+             (ip, owrt_fw.BANIP_BLOCKLIST)),
+            owrt_fw.reload_cmd(be),
+            "清理 /etc/ipsense/data-full/fw/rules.json 登记",
+        ]})
+
+
+def _owrt_unban(a, ssh, cfg, pwd, be, ip):
+    mod, run = _owrt(ssh, cfg, pwd)
+    st = mod.load_state(run)
+    pre = any(x.get("ip") == ip and x.get("preexisting")
+              for x in st["rules"])
+    d = mod.delete(run, be, ip, pre)
+    rl = {"ok": True, "note": "skipped (no rule changed)"}
+    if d["changed"] and d["ok"]:
+        rl = mod.reload(run, be)
+    st["rules"] = [x for x in st["rules"] if x.get("ip") != ip]
+    mod.save_state(run, st)
+    _owrt_close(ssh)
+    return mh.emit({"ok": d["ok"], "platform": "openwrt", "channel": be,
+                    "ip": ip, "native": bool(d["changed"] and d["ok"]),
+                    "native_note": d["note"], "native_reload": rl["note"]})
+
+
 # ---------------- 子命令 ----------------
 def cmd_status(a):
     ssh, cfg, pwd = _connect()
+    be = _backend_of(cfg)
+    if be != "native":
+        return _owrt_status(ssh, cfg, pwd, be)
     out = {"ok": True, "mode": cfg.get("mode", "ssh"),
            "auth": cfg.get("auth", "key"), "channel": CHANNEL,
            "backends": {}, "rules": []}
@@ -359,6 +506,9 @@ def cmd_status(a):
 
 def cmd_list(a):
     ssh, cfg, pwd = _connect()
+    be = _backend_of(cfg)
+    if be != "native":
+        return _owrt_list(ssh, cfg, pwd, be)
     st = _load_state(ssh, cfg, pwd)
     changed = _prune_expired(ssh, cfg, pwd, st)
     if changed:
@@ -381,6 +531,9 @@ def cmd_ban(a):
         sys.stderr.write("--ttl 必须为非负整数（0 = 永久封禁）\n")
         return 2
     permanent = (ttl == 0)
+    _be0 = _backend_of(mh.load_cfg())
+    if _be0 != "native" and a.dry_run:
+        return _owrt_dry(_be0, ip, ttl, permanent, a.reason)
     if a.dry_run:
         would = ["写入 %s 的 deny 规则（memo=%s，入站/全端口/拒绝）并原子替换" %
                  (FW_CONF, _native_memo(ip)),
@@ -394,6 +547,9 @@ def cmd_ban(a):
                                         if permanent else
                                         "同样写原生规则，另加 TTL 到期自动解封，重启靠 rules.json 惰性兜底")})
     ssh, cfg, pwd = _connect()
+    be = _backend_of(cfg)
+    if be != "native":
+        return _owrt_ban(a, ssh, cfg, pwd, be, ip, ttl, permanent)
 
     # ① 唯一处置通道：写 fw.conf 的 deny 规则（幂等，只认自己的 memo）
     native_ok, native_note = _native_add(ssh, cfg, pwd, ip)
@@ -443,12 +599,18 @@ def cmd_unban(a):
     if not mh_ip_ok(ip):
         sys.stderr.write("非法 IP：%s\n" % ip)
         return 2
+    _be0 = _backend_of(mh.load_cfg())
+    if _be0 != "native" and a.dry_run:
+        return _owrt_dry_unban(_be0, ip)
     if a.dry_run:
         return mh.emit({"ok": True, "dry_run": True, "channel": CHANNEL, "ip": ip,
                         "would_run": ["删除 %s 中 memo=%s 的 deny 规则并 reload %s" %
                                       (FW_CONF, _native_memo(ip), FW_SERVICE),
                                       "清理 TTL 脚本与 rules.json 登记"]})
     ssh, cfg, pwd = _connect()
+    be = _backend_of(cfg)
+    if be != "native":
+        return _owrt_unban(a, ssh, cfg, pwd, be, ip)
     n_ok, n_changed, n_note = _native_del(ssh, cfg, pwd, ip)
     n_reload = "skipped (no native rule changed)"
     if n_changed and n_ok:
@@ -478,17 +640,20 @@ def mh_ip_ok(ip):
 
 def main():
     ap = argparse.ArgumentParser(
-        prog="fw", description="ipsense 处置通道：在 NAS 上封禁 / 解封 IP（只走飞牛原生防火墙，mh 只管提交单）")
+        prog="fw",
+        description=("ipsense 处置通道：在设备上封禁 / 解封 IP"
+                     "（fnOS 走原生 fw.conf；platform=openwrt 走 fw4/banip，"
+                     "见 SKILL.md 第 8 节；mh 只管提交单）"))
     sub = ap.add_subparsers(dest="cmd")
-    q = sub.add_parser("status", help="探测后端与当前原生防火墙规则")
+    q = sub.add_parser("status", help="探测后端与当前封禁规则")
     q.set_defaults(fn=cmd_status)
-    q = sub.add_parser("list", help="列出本工具下发的原生防火墙规则")
+    q = sub.add_parser("list", help="列出本工具下发的封禁规则")
     q.set_defaults(fn=cmd_list)
-    q = sub.add_parser("ban", help="封禁 IP（不带 --ttl 即永久封禁、重启保持，只写飞牛原生防火墙）")
+    q = sub.add_parser("ban", help="封禁 IP（不带 --ttl 即永久封禁、重启保持）")
     q.add_argument("ip"); q.add_argument("--ttl", type=int, default=DEFAULT_TTL)
     q.add_argument("--reason", default=""); q.add_argument("--dry-run", action="store_true")
     q.set_defaults(fn=cmd_ban)
-    q = sub.add_parser("unban", help="解封 IP（清飞牛原生防火墙 deny 规则）")
+    q = sub.add_parser("unban", help="解封 IP（只清本工具下发的规则）")
     q.add_argument("ip"); q.add_argument("--dry-run", action="store_true")
     q.set_defaults(fn=cmd_unban)
     a = ap.parse_args()

@@ -1005,3 +1005,27 @@ html::-webkit-scrollbar{width:0;height:0;display:none}
 .compliance-note code{font-family:Consolas,Monaco,monospace;font-size:11px;
   color:var(--blue-l)}
 @media(max-width:560px){.compliance-note{font-size:11px}}
+
+/* ---- OpenWrt 单独适配：应用内目录浏览器（替代 fnOS /app-auth 选择器）---- */
+.odp-body{display:flex;flex-direction:column;padding:14px 18px;gap:10px;background:#fff;color:#1f2733}
+.odp-top{display:flex;gap:8px;align-items:center}
+.odp-path{flex:1;min-width:0;padding:7px 10px;border:1px solid #d8dee8;border-radius:8px;background:#f7f9fc;color:#1f2733;font:13px/1.5 Consolas,Monaco,monospace}
+.odp-main{flex:1 1 auto;min-height:0;display:flex;gap:12px}
+.odp-roots{width:190px;flex:0 0 190px;border-right:1px solid #e6ebf2;padding-right:10px;overflow:auto}
+.odp-roots-title{font-size:12px;color:#6b7686;margin:2px 0 8px}
+.odp-root{display:block;width:100%;text-align:left;border:0;background:transparent;color:#2f6fed;padding:7px 8px;border-radius:7px;cursor:pointer;font:12px/1.4 Consolas,Monaco,monospace;word-break:break-all}
+.odp-root:hover{background:#eef3ff}
+.odp-root.on{background:#e3ecff;font-weight:600}
+.odp-list{flex:1 1 auto;min-width:0;overflow:auto;border:1px solid #e6ebf2;border-radius:9px}
+.odp-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;border-bottom:1px solid #f0f3f8;background:#fff;color:#1f2733;padding:9px 12px;cursor:pointer;font-size:13px}
+.odp-item:hover{background:#f4f7fc}
+.odp-item.ro{color:#8a93a3}
+.odp-folder{color:#2f6fed}
+.odp-tag{margin-left:auto;font-size:11px;color:#8a93a3}
+.odp-empty{padding:18px;color:#8a93a3;font-size:13px}
+.odp-new{display:flex;gap:8px}
+.odp-new input{flex:1;min-width:0;padding:7px 10px;border:1px solid #d8dee8;border-radius:8px;font-size:13px}
+.odp-status{min-height:20px;font-size:12px;color:#6b7686}
+.odp-status.bad{color:#c0392b}
+.odp-foot{gap:10px;color:#6b7686;font-size:12px}
+@media(max-width:820px){.odp-roots{display:none}}

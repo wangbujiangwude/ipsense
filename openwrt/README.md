@@ -4,7 +4,7 @@
 
 | 包 | 版本 | 端口 | 形态 | 适用固件 |
 |---|---|---|---|---|
-| `ipsense-owrt-full` | `0.3.0-r1` | **8097** | 主包 UI + 15 个 Python 模块整体复用，55 个 API | iStoreOS / OpenWrt **25.12**（apk-tools 3） |
+| `ipsense-owrt-full` | `0.3.1-r1` | **8097** | 复用主包 UI / 服务端骨架 + OpenWrt 单独适配，**57 个 API** | iStoreOS / OpenWrt **25.12**（apk-tools 3） |
 | `ipsense-owrt` | `0.2.0-r1` | **8099** | Rust 零依赖单二进制 + 内嵌页 | 25.12（`.apk`）、**24.10**（`.ipk` / opkg） |
 | `luci-app-ipsense` | `0.1.0-r1` | — | `noarch` 菜单包：服务 → IP 动态感知，点开跳 8097 / 8099 | 25.12（LuCI JS 架构） |
 
@@ -15,9 +15,11 @@
 
 - 25.12 起 iStoreOS 换成纯 `apk-tools 3`（ADB v3 包格式、无 opkg）；24.10 及更早用 `opkg` / `.ipk`。
 - 两种包格式不兼容，因此分别出包；`.apk` 已做正式 RSA 签名，`.ipk` 走 SHA-256 校验。
-- 完整移植版复用主包 `server/*.py` + `ui/*`（22 文件 / 12,030,077 B 逐字节一致），只新增
-  `server/owrt_sources.py`：把 `logread` / `nf_conntrack` / `ubus` 归一化成主包的 22 字段事件，
+- 完整移植版以主包 `server/*.py` + `ui/*` 为骨架（初版 22 文件 / 12,030,077 B 复用），
+  只新增 `server/owrt_sources.py`：把 `logread` / `nf_conntrack` / `ubus` 归一化成主包的 22 字段事件，
   兼容 `LogTailer` 接口，下游一行不改；`gateway.py` 增加 `IPSENSE_TCP` 分支并保留 AF_UNIX 回退。
+  **2026-12-03 起不再宣称「全部逐字节一致」**：路径体系、目录选择器、诊断包、配置归一化等
+  模块已做 OpenWrt 单独适配，详见下一节对照表。
 - Rust 版是轻量原型：运行时唯一外部命令 `logread`，JSONL + `.seen-<date>` 持久化去重，自带 19 条 IPv6 前缀表。
 - LuCI 菜单包是独立的第三个包（改菜单不必重签主包），只释放静态文件，不启服务、不改配置。
 
@@ -48,6 +50,44 @@ openwrt/
 └── CHANGELOG.md                      更新日志
 ```
 
+## OpenWrt 单独适配：飞牛特性逐项对照
+
+飞牛版有一批依赖 **fnOS 桌面壳 / NAS 路径体系** 的特性，直接搬到 OpenWrt 会失效。
+最典型的是「软件汇总日志 → 保存位置」：飞牛走 `penpal` 桌面桥 → `/app-auth/pick-file`
+iframe → `picker-cb.html` 回跳；OpenWrt 是独立 TCP 顶层页面，没有父窗口、没有 `/app-auth`
+路由、`fullport/ui/` 也没有 `picker-cb.html`，点按钮必然弹一个 `404: Not Found` 空白卡片。
+本次给 OpenWrt **单独做一套应用内目录浏览器**，并把其余飞牛口径逐项换掉。
+
+| 飞牛特性 | 飞牛实现 | OpenWrt 单独适配 | 状态 |
+|---|---|---|---|
+| 汇总日志保存位置 | 桌面壳 `pickFile` + `/app-auth/pick-file` iframe + 回跳页 | `owrtPickFolder()` 自绘模态卡片 + `GET /api/dirs` | ✅ 已适配 |
+| 目录树 / 新建文件夹 | 桌面壳渲染（`creatable: true`） | 后端只读列举 + `POST /api/dirs/create` 受控 `mkdir` | ✅ 已适配 |
+| 路径白名单 | `/vol\d+`、`/home`、`/mnt`、`/media` | `/etc/ipsense`、`/overlay`、`/mnt`、`/media`、`/tmp/ipsense` | ✅ 已适配 |
+| 四层校验 | 绝对路径 / 归一化 / 真实目录 / 写探针 | 保留四层，错误指引改 `mkdir -p`、`ls -ld` 等 OpenWrt 操作 | ✅ 已适配 |
+| 默认保存位置 | 必须用户先选，未选则不生成 | 启动准备 `/etc/ipsense/data-full/summaries`，仅未设置时填 | ✅ 已适配 |
+| 事件数据源 | TRIMEVENT / auth.log / nginx combined | `OwrtPoller`（`logread` / `nf_conntrack` / `ubus` / sysfs） | ✅ 此前已适配 |
+| 配置布尔归一化 | `BOOL_KEYS` 只含 fnOS 源 | 补 `owrt_mode` 等 5 个开关与 `owrt_web_log` | ✅ 已适配 |
+| 诊断包 `/api/diag/export` | `/var/log/apps/`、`/vol1/@appdata/`、`app.sock` | 应用数据目录 + `IPSENSE_TCP` 监听端点 | ✅ 已适配 |
+| 开机自启 / 日志保留 | fnOS 应用中心 | procd + UCI `keep_days=30`，卸载不删数据 | ✅ 此前已适配 |
+| 桌面入口 / 统一鉴权 | fnOS 应用中心 + 网关票据 | LuCI 菜单包 `luci-app-ipsense`（服务 → IP 动态感知） | ✅ 此前已适配 |
+| 密钥授权 / 提交单 | `keyauth.py` / `orders.py` | 后端 API 齐备，目录走 `IPSENSE_VAR` | ✅ 此前已适配 |
+| 处置通道 `fw` | NAS 上执行封禁 | **明确不适用**：只观测、不封禁、不改防火墙、不自动处置 | ⛔ 红线 |
+| agent CLI `mh` | AF_UNIX `app.sock` | `transport=tcp` 直连 8097 + `--platform/--fw-backend` 分派 | ✅ 已适配 |
+| 8097 鉴权 | fnOS 网关票据 | 裸 TCP、局域网内无鉴权 | ⚠️ 已知风险，未改（改动会破坏 LuCI 跳转） |
+
+目录浏览器安全边界：**只列目录名、不列文件、不读内容、不跟随越界软链**；每个路径先过
+`path_allowed` + `realpath` 复核；新建只在白名单数据目录内 `mkdir`，名称限
+`[A-Za-z0-9][A-Za-z0-9._-]{0,63}`；最终保存仍走 `/api/summary/validate` 四层校验。
+
+```bash
+python build/apply_owrt_adapter.py                 # 幂等补丁，输出 build/_owrt_adapter_patch.json
+python openwrt/scripts/selftest_owrt_adapter.py    # 离线专项自测，输出 build/_owrt_adapter_selftest.json
+```
+
+> 当前状态：**已真机部署**（2026-12-03，24/24 部署回归 + 22/22 端点 + 12/12 页面实点全绿）。
+> 包版本已滚至 `0.3.1-r1`；自测 104/104 PASS（含 10 条直接调用网关 `api()` 的端到端断言），
+> 主包 `src/app/` 零改动，skill 包随本次发版一并更新。
+
 ## 构建
 
 目标机：`aarch64_generic` / musl。交叉编译无需 SDK：
@@ -62,7 +102,7 @@ cargo build --release --offline        # 必须带 --offline，否则会卡联�
 
 ```bash
 python openwrt/prepare_build_env.py                    # 重启后重建 /tmp/apkstatic
-python openwrt/build_full_apk.py                       # 未签名 0.3.0-r1
+python openwrt/build_full_apk.py                       # 未签名 0.3.1-r1
 python openwrt/build_full_apk.py --sign-key <私钥>     # 正式签名版
 python openwrt/build_apk.py --sign-key <私钥>          # Rust 0.2.0-r1 签名版
 python openwrt/build_luci_app_apk.py                   # 菜单包未签名（上架用）
@@ -85,7 +125,7 @@ cp ipsense-signing.rsa.pub /etc/apk/keys/
 echo 'https://raw.githubusercontent.com/wangbujiangwude/ipsense-fnos/main/openwrt/feed' >> /etc/apk/repositories
 apk update && apk add ipsense-owrt-full
 # 方式 B：直接装本地签名包（不需要 --allow-untrusted）
-apk add ipsense-owrt-full-0.3.0-r1-signed.apk
+apk add ipsense-owrt-full-0.3.1-r1-signed.apk
 apk add ipsense-owrt-full          # 解除 world 钉住
 ```
 

@@ -163,7 +163,7 @@ def build_bundle(app):
     L.append("      来访 IP 只保留前两段（例 220.205.*.*），精确经纬度 / 本机位置描述 /")
     L.append("      私有目录已从配置中剔除，不含完整 IP、邮箱、原始事件行。")
     L.append("      应用仍然只观测、不封禁、不改防火墙、不自动处置。")
-    L.append("反馈时请连同：复现步骤、截图（含顶部状态标）、设备架构与 fnOS 版本一起提交。")
+    L.append("反馈时请连同：复现步骤、截图（含顶部状态标）、设备架构与 OpenWrt 版本一起提交。")
 
     def env():
         dest = os.environ.get("TRIM_APPDEST", "")
@@ -175,9 +175,10 @@ def build_bundle(app):
         b.kv("系统 / 架构", "%s / %s" % (platform.system(), platform.machine()))
         b.kv("APP_DEST", dest or "(未设置环境变量)")
         b.kv("TRIM_PKGVAR", var or "(未设置环境变量)")
-        b.kv("主日志", "/var/log/apps/ipsense.log")
-        b.kv("兜底日志", os.path.join(var or "/vol1/@appdata/ipsense", "app.log"))
-        b.kv("生命周期日志", os.path.join(var or "/vol1/@appdata/ipsense", "cmd.log"))
+        b.kv("运行模式", "OpenWrt TCP %s" % os.environ.get("IPSENSE_TCP", "(AF_UNIX)"))
+        b.kv("主日志", os.path.join(var or "/etc/ipsense/data-full", "ipsense.log"))
+        b.kv("兜底日志", os.path.join(var or "/etc/ipsense/data-full", "app.log"))
+        b.kv("生命周期日志", os.path.join(var or "/etc/ipsense/data-full", "cmd.log"))
         b.kv("数据库大小", _human(os.path.getsize(app.store.db_path))
              if os.path.isfile(app.store.db_path) else "(不存在)")
         b.kv("离线库就绪", app.geo.ready)
@@ -187,7 +188,8 @@ def build_bundle(app):
     b.safe("1. 运行环境", env)
 
     def runtime():
-        var = os.environ.get("TRIM_PKGVAR") or "/vol1/@appdata/ipsense"
+        var = (os.environ.get("TRIM_PKGVAR") or
+               os.environ.get("IPSENSE_VAR") or "/etc/ipsense/data-full")
         b.kv("进程 PID 文件", os.path.join(var, "ipsense.pid"))
         pid = ""
         try:
@@ -196,10 +198,9 @@ def build_bundle(app):
         except Exception:
             pass
         b.kv("记录的 PID", pid or "(无)")
-        b.kv("socket", os.path.join(
-            os.environ.get("TRIM_APPDEST", "/var/apps/ipsense/target"), "app.sock"))
-        b.kv("socket 存在", os.path.exists(os.path.join(
-            os.environ.get("TRIM_APPDEST", "/var/apps/ipsense/target"), "app.sock")))
+        tcp = os.environ.get("IPSENSE_TCP", "")
+        b.kv("监听端点", tcp or "AF_UNIX app.sock")
+        b.kv("TCP 模式", bool(tcp))
     b.safe("2. 进程与 socket", runtime)
 
     def status():
@@ -234,9 +235,10 @@ def build_bundle(app):
     b.safe("5. 配置（脱敏）", config)
 
     def logs():
-        var = os.environ.get("TRIM_PKGVAR") or "/vol1/@appdata/ipsense"
+        var = (os.environ.get("TRIM_PKGVAR") or
+               os.environ.get("IPSENSE_VAR") or "/etc/ipsense/data-full")
         files = [
-            ("主运行日志 /var/log/apps/ipsense.log", "/var/log/apps/ipsense.log"),
+            ("主运行日志 ipsense.log", os.path.join(var, "ipsense.log")),
             ("运行日志兜底副本 app.log", os.path.join(var, "app.log")),
             ("生命周期日志 cmd.log", os.path.join(var, "cmd.log")),
         ]

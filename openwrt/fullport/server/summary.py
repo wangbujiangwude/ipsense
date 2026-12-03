@@ -4,7 +4,7 @@
 设计边界（刻意收紧，避免把应用变成「自动防护」）：
 - 日志只汇总 store 里已有的事实，不伪造、不新增数据源、不猜测未识别字段；
 - 只观测、不自动修改防火墙 / 不封禁 IP，所有防护动作在文档里明确留给人工确认；
-- 保存目录由用户在设置界面用 fnOS 原生文件夹选择器选定，后端做四层校验
+- 保存目录由用户在设置界面用 OpenWrt 应用内目录浏览器选定，后端做四层校验
   （绝对路径 / 归一化防穿越 / 真实目录 / 真实可写探针）后才落盘；
 - 原子写 latest.md（固定路径，便于把同一个文件持续交给 AI）+ 按天归档，
   同天覆盖，不做任何自动删除，规避误删风险。
@@ -17,13 +17,21 @@ import threading
 LATEST_NAME = "ipsense-summary-latest.md"
 ARCHIVE_PREFIX = "ipsense-summary-"
 
-# 只允许写到 NAS 数据区；应用目录 / 系统目录一律拒绝。
-# 注意 fnOS 的卷是 /vol1、/vol2 …（不是 /vol/1），所以卷前缀要按 /vol\d+ 匹配。
-ALLOWED_ROOTS = ("/home", "/mnt", "/media", "/etc/ipsense")
+# ---- OpenWrt 单独适配：目录白名单（不复用 fnOS /vol 卷口径）----
+# 飞牛 fnOS 的 /vol1、/vol2 … 卷在 OpenWrt 上根本不存在；OpenWrt 可写数据区是
+# 应用自有目录 /etc/ipsense、overlay 分区、外挂存储与 /tmp/ipsense。
+# 系统目录（/etc 除 /etc/ipsense 外、/usr、/proc、/rom、/www 等）一律拒绝。
+ALLOWED_ROOTS = ("/etc/ipsense", "/overlay", "/mnt", "/media", "/tmp/ipsense")
 DENY_PREFIX = ("/etc", "/usr", "/bin", "/sbin", "/proc", "/sys", "/dev",
-               "/boot", "/lib", "/opt", "/var/apps", "/var/lib", "/var/log")
-_VOL_RE = re.compile(r"^/vol\d*(?:/|$)")
-_APPDIR_RE = re.compile(r"^/vol\d*/@")
+               "/boot", "/lib", "/opt", "/var/apps", "/var/lib", "/var/log",
+               "/rom", "/www", "/root")
+VAR_DIR = (os.environ.get("TRIM_PKGVAR") or os.environ.get("IPSENSE_VAR")
+           or "/etc/ipsense/data-full")
+DEFAULT_SUMMARY_DIR = os.path.join(VAR_DIR, "summaries")
+BROWSE_ROOTS = ("/etc/ipsense", "/overlay", "/mnt", "/media", "/tmp/ipsense")
+MAX_BROWSE_ENTRIES = 200
+DIR_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+REALPATH = os.path.realpath      # 自测可注入，便于跨平台验证软链复核
 
 RANGE_NAME = {"1h": "近 1 小时", "24h": "近 24 小时", "7d": "近 7 天",
               "30d": "近 30 天", "all": "全部历史"}
@@ -35,7 +43,7 @@ SRC_NAME = {"local_auth": "本机 SSH 认证", "local_web": "本机 Web 访问",
             "local_kern": "内核日志", "router_syslog": "路由器 syslog",
             "router_file": "路由器日志文件", "knock": "端口敲门",
             "knock_app": "敲门网关请求日志",
-            "fnos_audit": "fnOS 结构化登录审计"}
+            "fnos_audit": "设备登录审计（logread）"}
 PROTO_NAME = {"https": "HTTPS", "http": "HTTP", "web": "Web 未识别",
               "ssh": "SSH", "tcp": "TCP", "udp": "UDP", "icmp": "ICMP",
               "unknown": "未识别"}
@@ -58,19 +66,15 @@ def _norm(p):
 
 
 def _in_allowed(rp):
-    if _VOL_RE.match(rp):
-        return True
     return any(rp == r or rp.startswith(r + "/") for r in ALLOWED_ROOTS)
 
 
 def _is_denied(rp):
-    # 阶段 3.2：OpenWrt 应用自有数据目录 /etc/ipsense 允许写汇总日志
+    # OpenWrt：应用自有数据目录 /etc/ipsense 是唯一放行的 /etc 子目录，
+    # 其余 /etc 子目录（含 /etc/config、/etc/init.d）一律拒绝。
     if rp == "/etc/ipsense" or rp.startswith("/etc/ipsense/"):
         return False
-    if any(rp == d or rp.startswith(d + "/") for d in DENY_PREFIX):
-        return True
-    # 任何卷下的 @appdata / @appcenter / @appconf 等系统区都不写
-    return _APPDIR_RE.match(rp) is not None
+    return any(rp == d or rp.startswith(d + "/") for d in DENY_PREFIX)
 
 
 def path_allowed(p):
@@ -98,18 +102,19 @@ def validate_dir(directory, check_write=True):
         return False, "保存位置不能为空", ""
     raw = directory.strip()
     if not path_allowed(raw):
-        return False, ("只允许保存到数据目录（/vol、/home、/mnt、/media、/etc/ipsense 下），"
-                       "且不能是应用或系统目录"), ""
+        return False, ("只允许保存到 OpenWrt 数据目录（/etc/ipsense、/overlay、"
+                       "/mnt、/media、/tmp/ipsense 下），且不能是系统目录"), ""
     rp = _norm(raw)
-    real = os.path.realpath(rp)
+    real = REALPATH(rp)
     if not path_allowed(real):
         return False, "目录的真实路径越出了允许范围（软链指向系统区）", ""
     if not os.path.isdir(real):
-        return False, "目录不存在，请先在飞牛文件管理器里创建，或重新选择", ""
+        return False, ("目录不存在，请在「浏览目录」里新建，或 SSH 执行 "
+                       "mkdir -p <路径> 后重试"), ""
     if check_write:
         if not os.access(real, os.W_OK | os.X_OK):
-            return False, ("应用对该目录没有写入权限；请在「系统设置 → 应用 → "
-                           "IP 动态感知 → 访问权限」里授权该文件夹"), ""
+            return False, ("应用对该目录没有写入权限；请检查属主与挂载选项"
+                           "（SSH 执行 ls -ld <路径>）"), ""
         probe = os.path.join(real, ".ipsense-write-probe-%d" % os.getpid())
         try:
             with open(probe, "w", encoding="utf-8") as f:
@@ -122,6 +127,120 @@ def validate_dir(directory, check_write=True):
                 pass
             return False, "目录写入测试失败：%s" % e, ""
     return True, "可写", real
+
+
+# ---------------- OpenWrt 单独适配：应用内目录浏览器后端 ----------------
+# 飞牛版目录树由桌面壳 /app-auth/pick-file 渲染；OpenWrt 没有桌面壳，
+# 改为应用自身提供「只读列举 + 受控新建」。安全边界：
+#   · 只列目录名，不列文件、不读文件内容、不跟随越界软链；
+#   · 每个路径先过 path_allowed + REALPATH 复核，绝不落到系统目录；
+#   · 新建文件夹只允许在白名单数据目录内 mkdir，名称严格白名单字符；
+#   · 最终保存仍由 validate_dir 做四层校验（含真实写探针）。
+# 只观测、不封禁、不改防火墙、不自动处置。
+
+
+def _safe_real(directory):
+    """返回 (real_path, err)；字符串白名单 + realpath 复核 + 真实目录。"""
+    raw = str(directory or "").strip() or DEFAULT_SUMMARY_DIR
+    if not path_allowed(raw):
+        return "", "路径不在允许的数据目录范围内（%s）" % "、".join(ALLOWED_ROOTS)
+    rp = _norm(raw)
+    if not rp:
+        return "", "路径不合法"
+    real = REALPATH(rp)
+    if not path_allowed(real):
+        return "", "真实路径越出了允许范围（软链指向系统区）"
+    if not os.path.isdir(real):
+        return "", "目录不存在：%s" % real
+    return real, ""
+
+
+def browse_roots():
+    """只返回真实存在且仍在白名单内的根，前端快捷入口不用猜路径。"""
+    out = []
+    for p in (VAR_DIR, DEFAULT_SUMMARY_DIR) + BROWSE_ROOTS:
+        real = REALPATH(p)
+        if path_allowed(real) and os.path.isdir(real) and real not in out:
+            out.append(real)
+    return out
+
+
+def list_dirs(directory=None):
+    """GET /api/dirs：只列目录，不列文件、不读内容、不跟随越界软链。"""
+    real, err = _safe_real(directory)
+    roots = browse_roots()
+    base = {"path": "", "parent": "", "entries": [], "roots": roots,
+            "writable": False, "default": DEFAULT_SUMMARY_DIR, "truncated": False}
+    if not real:
+        base.update({"ok": False, "reason": err})
+        return base
+    entries = []
+    try:
+        names = sorted(os.listdir(real))
+    except Exception as e:
+        base.update({"ok": False, "reason": "目录读取失败：%s" % e, "path": real})
+        return base
+    for name in names:
+        if name.startswith("."):
+            continue
+        child = os.path.join(real, name)
+        if not os.path.isdir(child):
+            continue
+        if os.path.islink(child) and not path_allowed(REALPATH(child)):
+            continue
+        if not path_allowed(child):
+            continue
+        entries.append({"name": name, "path": child,
+                        "writable": bool(os.access(child, os.W_OK | os.X_OK))})
+        if len(entries) >= MAX_BROWSE_ENTRIES:
+            break
+    parent = os.path.dirname(real) or "/"
+    if not path_allowed(parent):
+        parent = ""
+    base.update({"ok": True, "reason": "", "path": real, "parent": parent,
+                 "entries": entries,
+                 "writable": bool(os.access(real, os.W_OK | os.X_OK)),
+                 "truncated": len(entries) >= MAX_BROWSE_ENTRIES})
+    return base
+
+
+def create_dir(directory, name):
+    """POST /api/dirs/create：只在白名单数据目录内 mkdir，绝不碰系统目录。"""
+    real, err = _safe_real(directory)
+    if not real:
+        return {"ok": False, "reason": err, "path": ""}
+    nm = str(name or "").strip()
+    if not DIR_NAME_RE.match(nm):
+        return {"ok": False, "reason":
+                "名称只支持字母 / 数字 / . _ -，须以字母或数字开头（最长 64 字）", "path": ""}
+    if not os.access(real, os.W_OK | os.X_OK):
+        return {"ok": False, "reason": "当前目录不可写", "path": ""}
+    target = os.path.join(real, nm)
+    if os.path.lexists(target):
+        return {"ok": False, "reason": "同名目录已存在", "path": ""}
+    try:
+        os.mkdir(target, 0o755)
+    except Exception as e:
+        return {"ok": False, "reason": "创建失败：%s" % e, "path": ""}
+    t_real = REALPATH(target)
+    if not path_allowed(t_real):
+        try:
+            os.rmdir(target)
+        except Exception:
+            pass
+        return {"ok": False, "reason": "新建目录越出允许范围", "path": ""}
+    return {"ok": True, "reason": "已创建", "path": t_real}
+
+
+def ensure_default_dir():
+    """启动时准备推荐目录；只创建应用自有数据目录，不做任何处置。"""
+    try:
+        if not path_allowed(DEFAULT_SUMMARY_DIR):
+            return False
+        os.makedirs(DEFAULT_SUMMARY_DIR, exist_ok=True)
+        return bool(os.access(DEFAULT_SUMMARY_DIR, os.W_OK | os.X_OK))
+    except Exception:
+        return False
 
 
 # ---------------- Markdown 生成 ----------------
@@ -187,7 +306,7 @@ def build_summary(app, rng="24h", top_ips=20, top_events=30):
     A("> **数据来自本机日志**，不含任何边界 / 国界 / 行政区划轮廓数据。")
     A("")
     A("```text")
-    A("建议提问：以下是我 NAS / 设备的访问汇总日志。请判断哪些来源 IP 属于扫描、")
+    A("建议提问：以下是我 OpenWrt 设备的访问汇总日志。请判断哪些来源 IP 属于扫描、")
     A("爆破或异常高频访问，是否有突发峰值或集中时段，给出按优先级排序的处置建议")
     A("（封禁网段、限制 SSH、调整端口、加强口令 / 密钥、检查特定受访页等），")
     A("并明确哪些结论只是线索、需要我进一步核实。不要假设日志里没写的字段。")

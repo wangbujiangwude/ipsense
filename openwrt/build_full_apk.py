@@ -52,7 +52,7 @@ if SIGN_KEY_LOCAL:
     OUT = BUILD / "_openwrt_full_apk_build_signed.json"
 
 _NAME = "ipsense-owrt-full"
-_VERSION = "0.3.0-r1"
+_VERSION = "0.3.1-r1"
 _ARCH = "aarch64_generic"
 REMOTE_ROOT = "/tmp/ipsense-full-build"
 REMOTE_FS = REMOTE_ROOT + "/rootfs"

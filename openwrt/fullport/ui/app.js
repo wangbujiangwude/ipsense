@@ -226,7 +226,7 @@
     owrt_net: '网络接口', owrt_web: 'Web 访问', owrt_samba: 'Samba 局域网',
     router_syslog: '路由器 syslog', router_file: '路由器文件',
     local_auth: '本机 SSH', local_web: '本机 Web', local_kern: '内核日志',
-    knock: '端口敲门', knock_app: '敲门网关', fnos_audit: 'fnOS 审计',
+    knock: '端口敲门', knock_app: '敲门网关', fnos_audit: '设备登录审计',
     lucky_web: 'Lucky 反代', lucky_sys: 'Lucky 系统'
   };
   var VERDICT_NAME = { normal: '正常访问', scan: '扫描探测', attack: '认证攻击', knock: '端口敲门' };
@@ -2339,7 +2339,7 @@
       '<button class="profile-btn" data-act="district">保存区级信息</button></div></div>';
   }
   // ---- 1.1.18 · 剪贴板可靠复制 ----
-  // fnOS 内嵌 WebView / 页面未聚焦时 navigator.clipboard.writeText 会被拒绝，
+  // 独立浏览器 / 页面未聚焦时 navigator.clipboard.writeText 会被拒绝，
   // 1.1.16 只能静默吞掉 rejection，用户点了「在线校验」却什么都没复制。
   // 这里补一层 execCommand 降级，并把成功 / 失败都明确 toast 出来。
   function legacyCopy(text) {
@@ -3276,6 +3276,9 @@
   var PICK_CB_FLAG = 'fnosPickerCallback';
   var PICK_BRIDGE_TIMEOUT = 1500;          // 对齐官方 SDK 的 host bridge 探测超时
   var PICK_CARD_TITLE = '选择汇总日志保存位置';
+  // OpenWrt 单独适配：目录浏览器后端路由。飞牛版用 /app-auth/pick-file，
+  // OpenWrt 网关没有该路由，fullport/ui 也没有 picker-cb.html —— 原样复用必然 404。
+  var OWRT_DIRS_API = 'api/dirs';
   var PICK_SIDEBAR = ['myFiles', 'otherShare', 'favorites'];
   var PENPAL = { syn: 'syn', synAck: 'synAck', ack: 'ack', call: 'call',
                  reply: 'reply', fulfilled: 'fulfilled', rejected: 'rejected' };
@@ -3452,69 +3455,24 @@
     if (pickIsCancel(r)) { toast('已取消选择'); return; }
     // 1.1.13：失败时给出真实原因 + 手填路径兜底，不再伪装成「取消」
     toast('选择失败：' + (pickErrMsg(r) || '没有拿到目录路径') +
-          '，可手动填写 NAS 绝对路径');
+          '，可手动填写设备绝对路径');
   }
-  function fnosPickFolder() {
-    // 离线预览探针可强制走「应用内模态卡片」分支，便于截图与 DOM 验收。
-    if (location.protocol === 'file:' && window.__ipsenseForcePickerCard) {
-      openPickerCard(''); return;
-    }
-    var opts = {
-      directory: true, multiple: false, title: PICK_CARD_TITLE,
-      okText: '选择', creatable: true, accept: [],
-      sidebarGroup: PICK_SIDEBAR.slice()
-    };
-    getBridge().then(function (bridge) {
-      // 1.1.13：优先 pickFile —— 纯路径选择，不触发 addUserAuthorizationPath。
-      // 真机取证：pickUserFile 选中后会强制调 l8() 授权，授权失败直接把结果
-      // 吞成 {code:1, data:[]}；本应用只需要一个目录字符串，无需 fnOS 文件授权。
-      var names = bridge.names || [];
-      var method = names.indexOf('pickFile') >= 0 ? 'pickFile' : 'pickUserFile';
-      return bridge.call(method, opts).then(
-        function (r) { return r; },
-        function (e) {
-          // 选择器取消 / 方法级失败：交回 finishBridge 统一判定，不再盲目重弹卡片
-          var msg = (e && e.message) || '';
-          return { code: /cancel|取消/i.test(msg) ? -1 : 1, msg: msg, data: [] };
-        });
-    }).then(function (r) {
-      finishBridge(r);
-    }).catch(function (e) {
-      // 仅握手失败 / 独立浏览器：应用内模态卡片，绝不新开窗口
-      openPickerCard((e && e.message) || '');
-    });
-  }
-  // 1.1.13 降级通道：应用内模态卡片。外层只画遮罩 + 标题栏 + 关闭按钮，
-  // 目录树 / 左侧分组 / 新建文件夹 / 取消 / 选择全部由同源 iframe 内嵌的
-  // 飞牛原生 /app-auth/pick-file 页面渲染，不自绘目录树；回跳到 picker-cb.html。
-  // 走 pick-file 而非 pick-user-file：后者 onOk 要强制授权，失败只回 error。
-  function pickerKeyHandler(e) {
-    if (e.key === 'Escape') closePickerCard(true);
-  }
-  function openPickerCard(reason) {
-    closePickerCard(false);
-    var state = pickStateNew();
-    var back = new URL(location.href);
-    back.hash = '';
-    var base = location.pathname.replace(/\/+$/, '');
-    back.pathname = base + '/picker-cb.html';
-    back.searchParams.set(PICK_CB_FLAG, '1');
-    var q = new URLSearchParams();
-    q.set('appName', 'ipsense');
-    q.set('redirectUri', back.toString());
-    q.set('redirect_uri', back.toString());   // createAppAuthRequest 两种写法都兼容
-    q.set('state', state);
-    q.set('directory', 'true');
-    q.set('sidebarGroup', PICK_SIDEBAR.join(','));
-    q.set('creatable', 'true');
-    q.set('title', PICK_CARD_TITLE);
-    q.set('okText', '选择');
-    // 1.1.13：降级改用 /app-auth/pick-file 路由。真机取证 _method_ 页面：
-    // pickUserFile 分支 onOk 会先调 addUserAuthorizationPath，失败只回
-    // status=error 且不回传 path；pickFile 分支直接 k('success', paths)，
-    // 无授权步骤。本应用只要一个目录字符串，走 pickFile 更稳。
-    var src = location.origin + '/app-auth/pick-file?' + q.toString();
+  // ===================================================================
+  // OpenWrt 单独适配：应用内目录选择器（替代 fnOS /app-auth/pick-file）
+  // -------------------------------------------------------------------
+  // 飞牛版目录树由桌面壳渲染，OpenWrt 是独立 TCP 顶层页面，没有父窗口、
+  // 没有 /app-auth 路由、也没有 picker-cb.html，原样复用必然 404。
+  // 这里改为「前端自绘卡片 + 后端 /api/dirs 只读列举」：
+  //   · 只列目录，不列文件、不读内容；
+  //   · 路径先过后端白名单 + realpath 复核，不跟随越界软链；
+  //   · 新建文件夹只在允许的数据目录内 mkdir；
+  //   · 最终保存仍走 saveSummaryDir -> /api/summary/validate 四层校验。
+  // 红线：只观测、不封禁、不改防火墙、不自动处置，不碰任何系统目录。
+  // ===================================================================
+  var ODP = { current: '', parent: '', writable: false, roots: [], busy: false };
 
+  function owrtPickFolder() {
+    closePickerCard(false);
     var mask = document.createElement('div');
     mask.className = 'pick-mask'; mask.id = 'pickMask';
     mask.innerHTML =
@@ -3522,91 +3480,147 @@
         '<div class="pick-card-head"><b>' + esc(PICK_CARD_TITLE) + '</b>' +
           '<button class="pick-x" type="button" id="pickClose" aria-label="关闭">×</button>' +
         '</div>' +
-        '<div class="pick-card-body" id="pickCardBody"></div>' +
-        '<div class="pick-card-foot" id="pickCardFoot">' +
-          (reason ? '桌面通道不可用（' + esc(reason) + '），已切换为应用内原生授权页' :
-                    '飞牛原生目录选择器 · 当前页面不跳走') +
+        '<div class="pick-card-body odp-body">' +
+          '<div class="odp-top">' +
+            '<button class="btn sm" type="button" id="odpUp">↑ 上级</button>' +
+            '<input type="text" id="odpPath" class="odp-path" readonly value="">' +
+            '<button class="btn sm" type="button" id="odpDefault">推荐目录</button>' +
+          '</div>' +
+          '<div class="odp-main">' +
+            '<div class="odp-roots" id="odpRoots"></div>' +
+            '<div class="odp-list" id="odpList"></div>' +
+          '</div>' +
+          '<div class="odp-new">' +
+            '<input type="text" id="odpNewName" maxlength="64" ' +
+              'placeholder="新建文件夹名称（字母 / 数字 / . _ -）">' +
+            '<button class="btn sm" type="button" id="odpCreate">新建文件夹</button>' +
+          '</div>' +
+          '<div class="odp-status" id="odpStatus"></div>' +
+        '</div>' +
+        '<div class="pick-card-foot odp-foot">' +
+          '<span>OpenWrt 应用内目录浏览器 · 只读写允许的数据目录</span>' +
+          '<span style="margin-left:auto;display:flex;gap:8px">' +
+            '<button class="btn sm" type="button" id="odpCancel">取消</button>' +
+            '<button class="btn primary sm" type="button" id="odpChoose">使用当前目录</button>' +
+          '</span>' +
         '</div>' +
       '</div>';
     document.body.appendChild(mask);
+    try { window.__ipsensePickerOpen = { via: 'owrt-modal', api: OWRT_DIRS_API }; }
+    catch (e0) {}
     $('pickClose').onclick = function () { closePickerCard(true); };
+    $('odpCancel').onclick = function () { closePickerCard(true); };
     mask.onclick = function (e) { if (e.target === mask) closePickerCard(true); };
     document.addEventListener('keydown', pickerKeyHandler);
+    $('odpUp').onclick = function () { if (ODP.parent) odpLoad(ODP.parent); };
+    $('odpDefault').onclick = function () { odpLoad(''); };
+    $('odpCreate').onclick = odpCreate;
+    $('odpChoose').onclick = function () {
+      if (!ODP.current) { toast('请先进入一个目录'); return; }
+      closePickerCard(false);
+      saveSummaryDir(ODP.current);
+      setTimeout(renderSummaryStatus, 900);
+    };
+    $('odpNewName').onkeydown = function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); odpCreate(); }
+    };
+    odpLoad(currentSummaryDir() || '');
+  }
 
-    var body = $('pickCardBody');
-    // 离线预览（file://）专用仿真：真机 http/https 永远不走这里，不构成生产后门。
-    if (location.protocol === 'file:' &&
-        typeof window.__ipsensePickerCardRender === 'function') {
-      try { window.__ipsensePickerCardRender(body, state, src); } catch (e) {}
-    } else {
-      var fr = document.createElement('iframe');
-      fr.id = 'pickFrame'; fr.className = 'pick-frame';
-      fr.setAttribute('title', '飞牛原生文件夹选择器');
-      fr.src = src;
-      body.appendChild(fr);
-    }
-    try { window.__ipsensePickerOpen = { state: state, src: src, via: 'modal' }; }
-    catch (e2) {}
-    watchPicker(state);
-    toast('已打开文件夹选择卡片，选好后会自动回填');
+  // 兼容旧入口 / 离线预览探针：OpenWrt 上一律走自绘目录浏览器。
+  function fnosPickFolder() { return owrtPickFolder(); }
+  function openPickerCard(reason) {
+    try { window.__ipsensePickerOpen = { via: 'owrt-modal', reason: reason || '' }; }
+    catch (e0) {}
+    return owrtPickFolder();
+  }
+  function pickerKeyHandler(e) {
+    if (e.key === 'Escape') closePickerCard(true);
   }
   function closePickerCard(byUser) {
     var mask = $('pickMask');
     if (mask && mask.parentNode) mask.parentNode.removeChild(mask);
     document.removeEventListener('keydown', pickerKeyHandler);
-    var w = pickerWatcher;
-    if (w) { pickerWatcher = null; if (byUser) w.finish('cancel'); }
+    pickerWatcher = null;
+    if (byUser) toast('已取消选择');
   }
-  // 1.1.11 三路收结果：① postMessage（校验 origin + type + state）
-  // ② sessionStorage 600ms 轮询（iframe 回跳页写入）③ 300s 超时。
-  // 用户关闭卡片 → closePickerCard(true) 直接收口为 cancel。
-  // 拿到结果后统一交给 saveSummaryDir() 走后端四层校验。
-  function watchPicker(state) {
-    var done = false, poll = null, timer = null, onMsg = null;
-    function finish(status, paths, err) {
-      if (done) return; done = true;
-      if (poll) clearInterval(poll);
-      if (timer) clearTimeout(timer);
-      if (onMsg) { try { window.removeEventListener('message', onMsg); } catch (e) {} }
-      try { sessionStorage.removeItem(PICK_RESULT_KEY); } catch (e2) {}
-      pickerWatcher = null;
-      closePickerCard(false);
-      if (status === 'success' || status === 'ok' || status === '1') {
-        var list = pickPathsFrom(paths);
-        if (!list.length) {
-          toast('选择失败：没有拿到目录路径，可手动填写 NAS 绝对路径'); return;
-        }
-        saveSummaryDir(String(list[0] || ''));
-        setTimeout(renderSummaryStatus, 900);
-        setTimeout(renderSummaryStatus, 2200);
-      } else if (status === 'cancel') {
-        toast('已取消选择');
-      } else {
-        // 1.1.13：error / access_denied 不再显示成「已取消选择」，给出可排查原因
-        toast('选择失败' + (err ? '：' + err : '，未拿到目录') +
-              '，可手动填写 NAS 绝对路径');
+
+  function odpStatus(msg, bad) {
+    var el = $('odpStatus'); if (!el) return;
+    el.textContent = msg || '';
+    el.className = 'odp-status' + (bad ? ' bad' : '');
+  }
+
+  function odpLoad(path) {
+    if (ODP.busy) return;
+    ODP.busy = true;
+    odpStatus('正在读取目录…');
+    api(OWRT_DIRS_API + '?path=' + encodeURIComponent(path || '')).then(function (r) {
+      ODP.busy = false;
+      if (!r || !r.ok) {
+        odpStatus('读取失败：' + ((r && r.reason) || '未知原因'), true);
+        return;
       }
-    }
-    pickerWatcher = { finish: finish };
-    onMsg = function (ev) {
-      if (ev.origin !== location.origin) return;
-      var d = ev.data;
-      if (!d || d.type !== PICK_MSG_TYPE || d.state !== state) return;
-      finish(d.status, d.path, d.error);
-    };
-    try { window.addEventListener('message', onMsg); } catch (e) {}
-    poll = setInterval(function () {
-      var raw = null;
-      try { raw = sessionStorage.getItem(PICK_RESULT_KEY); } catch (e2) {}
-      if (!raw) return;
-      try {
-        var d = JSON.parse(raw);
-        if (d && d.state === state) finish(d.status, d.path, d.error);
-      } catch (e3) {}
-    }, 600);
-    timer = setTimeout(function () { finish('error', null, '等待超时（5 分钟）'); },
-                       PICK_TIMEOUT);
+      ODP.current = r.path || '';
+      ODP.parent = r.parent || '';
+      ODP.writable = !!r.writable;
+      ODP.roots = r.roots || [];
+      var pi = $('odpPath'); if (pi) pi.value = ODP.current;
+      var up = $('odpUp'); if (up) up.disabled = !ODP.parent;
+      var roots = $('odpRoots');
+      if (roots) {
+        roots.innerHTML = '<div class="odp-roots-title">快捷位置</div>' +
+          (ODP.roots.length ? ODP.roots.map(function (x) {
+            return '<button class="odp-root' + (x === ODP.current ? ' on' : '') +
+              '" type="button" data-p="' + esc(x) + '">' + esc(x) + '</button>';
+          }).join('') : '<div class="odp-empty">（暂无可用根目录）</div>');
+        Array.prototype.forEach.call(roots.querySelectorAll('.odp-root'), function (b) {
+          b.onclick = function () { odpLoad(b.getAttribute('data-p')); };
+        });
+      }
+      var list = $('odpList');
+      if (list) {
+        if (!r.entries || !r.entries.length) {
+          list.innerHTML = '<div class="odp-empty">此目录下没有可选的子目录</div>';
+        } else {
+          list.innerHTML = r.entries.map(function (x) {
+            return '<button class="odp-item' + (x.writable ? '' : ' ro') +
+              '" type="button" data-p="' + esc(x.path) + '">' +
+              '<span class="odp-folder">▸</span><span>' + esc(x.name) + '</span>' +
+              (x.writable ? '' : '<span class="odp-tag">只读</span>') + '</button>';
+          }).join('');
+          Array.prototype.forEach.call(list.querySelectorAll('.odp-item'), function (b) {
+            b.onclick = function () { odpLoad(b.getAttribute('data-p')); };
+          });
+        }
+      }
+      odpStatus(r.path ? ('当前目录：' + r.path +
+                          (r.writable ? ' · 可写 ✓' : ' · 不可写')) : '', !r.writable);
+      if (r.truncated) {
+        odpStatus('目录项过多，只显示前 ' + (r.entries || []).length + ' 个', true);
+      }
+    }).catch(function (e) {
+      ODP.busy = false;
+      odpStatus('读取失败：' + e.message, true);
+    });
   }
+
+  function odpCreate() {
+    var el = $('odpNewName');
+    var name = el ? String(el.value || '').trim() : '';
+    if (!name) { odpStatus('请先填写文件夹名称', true); return; }
+    if (!ODP.current) { odpStatus('请先进入一个目录', true); return; }
+    api(OWRT_DIRS_API + '/create', 'POST',
+        { path: ODP.current, name: name }).then(function (r) {
+      if (!r || !r.ok) {
+        odpStatus('新建失败：' + ((r && r.reason) || '未知原因'), true); return;
+      }
+      if (el) el.value = '';
+      odpLoad(r.path || ODP.current);
+      odpStatus('已新建：' + (r.path || name));
+    }).catch(function (e) { odpStatus('新建失败：' + e.message, true); });
+  }
+
   function saveSummaryDir(dir) {
     if (!dir) { toast('没有拿到目录，请重新选择'); return; }
     // 路径一律交给后端四层校验，前端不信任选择器回传。
@@ -3625,77 +3639,10 @@
       });
     }).catch(function (e) { toast('保存位置失败：' + e.message); });
   }
-  function consumePickerCallback() {
-    var p;
-    try { p = new URLSearchParams(location.search); } catch (e) { return false; }
-    // 离线预览 / 自动化探针：只在 file:// 下允许注入模拟回调。
-    // 真机走 fnOS 网关（http/https），这段永远不会生效，不构成生产后门。
-    if (location.protocol === 'file:' && window.__ipsensePickerMock &&
-        typeof window.__ipsensePickerMock === 'object') {
-      Object.keys(window.__ipsensePickerMock).forEach(function (k) {
-        p.set(k, String(window.__ipsensePickerMock[k]));
-      });
-    }
-    if (!p.has('status') || !p.has('state')) return false;
-    var method = p.get('method') || '';
-    // 1.1.13：降级路由改 /app-auth/pick-file，method 可能是 pickFile / pick-file
-    if (method && method !== 'pickUserFile' && method !== 'pick-user-file' &&
-        method !== 'pickFile' && method !== 'pick-file') return false;
-    var rec = pickRead();
-    var gotState = p.get('state'), raw = p.get('path') || '[]';
-    var status = p.get('status'), err = p.get('error') || '';
-    if (status === 'ok' || status === '1' || status === 'true') status = 'success';
-    // 先读完再清理 URL 参数，保留网关票据等原有查询串，避免刷新重复处理。
-    try {
-      ['status', 'method', 'appName', 'error', 'state', 'path', PICK_CB_FLAG].forEach(function (k) { p.delete(k); });
-      var qs = p.toString();
-      history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
-    } catch (e) {}
-    if (!rec.state || gotState !== rec.state || (Date.now() - rec.at) > PICK_TIMEOUT) {
-      toast('选择结果已过期或校验未通过，请重新选择'); return true;
-    }
-    var paths;
-    try { paths = JSON.parse(raw); } catch (e2) { paths = []; }
-    if (!Array.isArray(paths)) paths = [];
-    // 1.1.11：兼容 1.1.9/1.1.10 遗留的整页回跳 URL。新路径不再走这里，
-    // 由 picker-cb.html 静态回调页直接回传；此处仍把结果交给 opener / parent
-    // 与同源 sessionStorage，保证旧链接刷新也能收得到。
-    var payload = { type: PICK_MSG_TYPE, state: gotState, status: status,
-                    path: paths, error: err };
-    try { sessionStorage.setItem(PICK_RESULT_KEY, JSON.stringify(payload)); } catch (e4) {}
-    try {
-      if (window.opener && window.opener !== window) {
-        window.opener.postMessage(payload, location.origin);
-      }
-      if (window.parent !== window) {
-        window.parent.postMessage(payload, location.origin);
-      }
-    } catch (e5) {}
-    if (status !== 'success') {
-      // 1.1.13：只有明确 cancel 才提示取消；授权失败 / 空路径给出真实原因
-      if (status === 'cancel') { toast('已取消选择'); return true; }
-      toast('选择失败' + (err ? '：' + err : '，未拿到目录') +
-            '，可手动填写 NAS 绝对路径');
-      return true;
-    }
-    if (!paths.length) { toast('没有拿到目录路径'); return true; }
-    saveSummaryDir(String(paths[0] || ''));
-    // 没有 opener 且是顶层窗口，说明是整页回跳（旧路径 / 独立浏览器），
-    // 恢复设置界面上下文；iframe 内不重复渲染。
-    if (!window.opener && window.parent === window) {
-      setTimeout(function () {
-        api('api/sources').then(function (r) {
-          renderSettings(r.data);
-          openDrawer('settingsDrawer');
-          var box = $('summaryServiceBox');
-          if (box) setTimeout(function () {
-            try { box.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e3) {}
-          }, 120);
-        }).catch(function () {});
-      }, 220);
-    }
-    return true;
-  }
+  // OpenWrt 单独适配：飞牛 /app-auth 授权页的整页回跳在 OpenWrt 不存在。
+  // 保留同名空实现以兼容历史链接与启动调用，不做 postMessage / sessionStorage。
+  function consumePickerCallback() { return false; }
+
   function summaryRangeOptions() {
     return [['1h', '近 1 小时'], ['24h', '近 24 小时'], ['7d', '近 7 天'],
             ['30d', '近 30 天'], ['all', '全部历史']].map(function (x) {
@@ -3711,17 +3658,17 @@
       '应用只观测、不修改防火墙、不封禁 IP，所有处置动作请人工确认。</p>' +
       '<div class="sum-path"><div><b>保存位置</b><span id="sumPathText">' +
       esc(d || '（未设置）') + '</span></div><div style="display:flex;gap:8px;flex-wrap:wrap">' +
-      '<button class="btn primary sm" type="button" id="btnPickFolder">填写目录路径</button>' +
+      '<button class="btn primary sm" type="button" id="btnPickFolder">浏览目录</button>' +
       '<button class="btn sm" type="button" id="btnSumValidate">校验并保存路径</button></div></div>' +
-      '<div class="field"><label>手动填写 NAS 绝对路径（兜底）</label>' +
+      '<div class="field"><label>手动填写设备绝对路径（兜底）</label>' +
       '<input type="text" data-k="summary_dir" id="cfgSummaryDir" value="' + esc(d) +
-      '" placeholder="/vol1/1000/…"></div>' +
-      '<p class="hint">点「选择文件夹」会在 <b>当前应用窗口内</b>弹出飞牛原生文件夹选择卡片' +
-      '（我的文件 / 他人共享 / 我的收藏 + 目录树 + 新建文件夹 + 取消 / 选择），' +
-      '由飞牛桌面直接渲染，<b>不新开浏览器窗口、当前页面不跳走</b>，选好后自动回填并保存。' +
-      '桌面通道不可用时（例如独立浏览器直连）自动切换为应用内嵌的飞牛原生授权页，同样不新开窗口；' +
-      '也可手动填写路径。只允许 /vol、/home、/mnt、/media 下的数据目录，' +
-      '应用目录与系统目录会被拒绝；目录还要通过真实可写测试。</p>' +
+      '" placeholder="/etc/ipsense/data-full/summaries"></div>' +
+      '<p class="hint">点「浏览目录」会在 <b>当前应用窗口内</b>打开 OpenWrt 目录浏览器' +
+      '（快捷位置 + 目录列表 + 上级 / 新建文件夹 + 使用当前目录），' +
+      '由应用自身渲染，<b>不依赖飞牛桌面、不新开窗口、当前页面不跳走</b>，选好后自动回填并保存。' +
+      '未选择时默认写到应用自有数据目录 <code>' + esc('/etc/ipsense/data-full/summaries') + '</code>；' +
+      '也可手动填写路径。只允许 /etc/ipsense、/overlay、/mnt、/media、/tmp/ipsense 下的数据目录，' +
+      '系统目录会被拒绝；目录还要通过真实可写测试。</p>' +
       sw('summary_enabled', '自动生成汇总日志', '按下方间隔在后台刷新，页面不用打开') +
       fld('summary_interval', '生成间隔（分钟，1–1440）', 'number') +
       '<div class="field"><label>统计窗口</label><select data-k="summary_range">' +
@@ -3761,7 +3708,7 @@
   }
   function bindSummary() {
     var box = $('summaryServiceBox'); if (!box) return;
-    $('btnPickFolder').onclick = fnosPickFolder;
+    $('btnPickFolder').onclick = owrtPickFolder;
     $('btnSumValidate').onclick = function () {
       var v = currentSummaryDir();
       if (!v) { toast('请先选择或填写保存位置'); return; }
@@ -4352,7 +4299,7 @@
       fld('keep_days', '记录保留天数', 'number') +
       fld('ignore_ips', '忽略的 IP（逗号分隔）', 'text') +
       sw('filter_self_web', '过滤软件自身访问',
-         '1.1.30：丢弃 /app/ipsense/ 页面与 API 轮询，避免污染访问统计') +
+         '1.1.30：丢弃应用自身页面与 API 轮询，避免污染访问统计') +
       '<p class="hint">当前数据源状态：' +
       (sources && sources.owrt_mode
         ? 'OpenWrt 采集适配层（只读：连接跟踪 / 系统日志 / ubus）'
@@ -5464,7 +5411,7 @@
     };
     // 1.1.25：给 AI 单独提供的读取路径，一键复制
     $('btnCopyPath').onclick = function () {
-      var pth = (S.orders && S.orders.path) || '/vol1/@appdata/ipsense/orders.json';
+      var pth = (S.orders && S.orders.path) || '/etc/ipsense/data-full/orders.json';
       var cmd = (TAB_DEF[S.ordersTab] || TAB_DEF.pending).cmd;
       copyTextRobust('读取路径：' + pth + '\n读取命令：' + cmd, function (ok) {
         toast(ok ? '读取路径已复制' : '复制未成功，请手动选取');
@@ -5583,11 +5530,9 @@
     // 2.0.0 B4：首帧加载遮罩在首轮数据 / 底图就绪后淡出，6 秒兜底防卡死
     loadAll().then(hideMapLoading).catch(hideMapLoading);
     setTimeout(hideMapLoading, 6000);
-    // 1.1.11：尽早与飞牛桌面建立 penpal 桥（父窗口 connectToChild 只有 60s 握手窗口）。
-    // 失败不报错，点击「选择文件夹」时会再试一次，仍失败则降级为应用内原生卡片。
-    getBridge().catch(function () {});
-    // 1.1.9：处理 fnOS 原生文件夹选择器的回跳（必须在 bind 之后，
-    // 回调里会重新打开设置抽屉并绑定事件）。
+    // OpenWrt 单独适配：不预热飞牛桌面 penpal 桥（顶层窗口没有父壳，必然失败）。
+    // 汇总日志目录改由应用内目录浏览器与推荐目录提供，无需任何桌面通道。
+    // consumePickerCallback 保留空实现以兼容历史链接，这里仍调用一次做 no-op。
     consumePickerCallback();
     // 单一 1 秒 ticker：间隔从配置实时读取，改设置后无需刷新页面；
     // 后台标签页暂停轮询，避免不可见时仍在重建地图。
