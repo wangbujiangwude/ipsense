@@ -1,33 +1,50 @@
-# 上架 iStore / ASU · 物料与边界
+# 上架 iStore · 提交状态
 
-## 已备好的物料
+## 已提交（2026-12-03）
+
+iStore 的真实上架路径是**两个官方 PR**；本次均用账号 `wangbujiangwude` fork 后提交，线上复核为 `open`、非 draft：
+
+| 仓库 | PR | 目标分支 | 内容 |
+|---|---|---|---|
+| `istoreos/openwrt-app-meta` | [#759](https://github.com/istoreos/openwrt-app-meta/pull/759) | `main` | `applications/app-meta-ipsense/` 的 `Makefile` + `logo.png` |
+| `istoreos/istore-repo` | [#869](https://github.com/istoreos/istore-repo/pull/869) | `pending` | 3 个未签名 `.apk`（菜单包 + 两个主包） |
+
+上传路径遵循仓库 README：`bin/apks/all/nas_luci/` 放 `noarch` 菜单包，
+`bin/apks/aarch64_generic/nas/` 放两个主包；文件名带版本号、仓库内无重名。
+PR 正文按官方模板填写，附开源仓库地址、验证数据与另一个 PR 的链接。
+
+> **边界**：PR 提交 ≠ 已上架。商店要等上游维护者合并 PR、生成并签名索引后才显示应用；
+> 合并与审核由上游控制，本项目不代劳、也不伪造审核状态。
+
+## 物料清单
 
 | 物料 | 位置 | 状态 |
 |---|---|---|
-| 应用元数据模板 | `app-meta.json` | 已填通用字段，`store_id` / 图标 CDN 地址需按目标商店要求补 |
-| PR / 提交说明 | `PR_BODY.md` | 可直接粘贴，含红线声明与验证数据 |
-| 图标 | `../fullport/ui/images/icon_256.png`、`icon_64.png` | 现成，256/64 各一张 |
+| 应用元数据 | `app-meta-ipsense/Makefile`、`logo.png` | 已按官方字段提交（256px / 3,610 B 图标） |
+| 元数据 PR 正文 | `app_meta_pr_body.md` | 已提交，正文已回填软件包 PR 号 |
+| 软件包 PR 正文 | `istore_pr_body.md` | 已提交，正文已回填元数据 PR 链接 |
+| 通用 PR 说明（旧） | `PR_BODY.md` | 保留作背景说明，实际提交以上面两份为准 |
+| 元数据模板（旧） | `app-meta.json` | 早期占位模板，已被官方 Makefile 取代 |
+| 签名包与校验和 | GitHub Release `openwrt-0.3.0-r1` | `SHA256SUMS.txt` 9 条，可 `sha256sum -c` |
+| 签名公钥 | `../keys/ipsense-signing.rsa.pub` | 手动安装签名版前导入 `/etc/apk/keys/` |
+| 签名源 | `../feed/packages.adb` | 收录两个主包；菜单包走 Release 或商店 |
 | 界面截图 | `../../build/openwrt-fullport-ui-real.png` | 25.12 真机 4 tab 实拍 |
-| 签名包与校验和 | GitHub Release `openwrt-0.3.0-r1` | `SHA256SUMS.txt` 可 `sha256sum -c` |
-| 签名公钥 | `../keys/ipsense-signing.rsa.pub` | 安装前必须导入 `/etc/apk/keys/` |
-| 签名源 | `../feed/packages.adb` | 可直接作为 apk repositories 目录 |
-| 硬件矩阵采集脚本 | `../scripts/hw_matrix_probe.sh` | 实体设备到手后一条命令出 JSON |
-| 硬件矩阵报告 | `../../build/openwrt-hardware-matrix.html` | 已生成：实测环境 2 个（均为 QEMU）、实体路由器 0 台、判定标准与待补清单 |
+| 硬件矩阵脚本 / 报告 | `../scripts/hw_matrix_probe.sh`、`../../build/openwrt-hardware-matrix.html` | 实测环境 2 个均为 QEMU，实体路由器 0 台 |
 
-## 还需要你拍板 / 由你操作
+## 为什么上传未签名包
 
-1. **目标仓库与账号**：iStore 应用商店与 OpenWrt packages feed / ASU 是不同体系，
-   提交要用你自己的账号 fork + PR；我不能直接向第三方仓库发 PR。
-2. **包名与分类**：iStore 侧通常要求应用名、分类、多语言简介、图标 URL、安装前依赖检查；
-   `app-meta.json` 里的 `store_id` / `category` 需按商店最新模板对齐（不猜格式）。
-3. **ASU**：它是「把包打进固件镜像」的构建服务，不是应用商店；
-   需要上游 packages feed 收录 `ipsense-owrt`，再由 ASU 构建，当前不在本仓库能完成的范围内。
-4. **签名公钥分发**：上架前要确认商店的安装脚本会导入公钥，否则用户装签名包会报 `UNTRUSTED`。
-5. **实体设备矩阵**：实测环境 2 个均为 QEMU 虚拟机，**实体路由器 0 台**；上架前建议至少补 2 台（见硬件矩阵报告与判定标准）。
-6. **签名源 URL 已生效**：`openwrt/` 已入 `main`，`README.md` 里的 `raw.githubusercontent.com/.../openwrt/feed` 现在可访问；但本仓库未配置 GitHub Pages / CDN，正式上架仍建议换成商店或自建源地址。
+iStore 仓库用自己的 `istore-apk.pem` 对索引签名后分发。若上传我方签名包而用户设备没有
+`/etc/apk/keys/ipsense-signing.rsa.pub`，`apk add` 会报 `UNTRUSTED`。因此商店侧统一用未签名构建，
+签名版与公钥留在本项目 Release 供手动安装与信任链验证。
 
-## 建议顺序
+## 尚未做 / 不由本项目控制
 
-本地 Release → 自托管签名源可用 → 用小范围内网设备验证 → 再向 iStore / packages feed 提交 PR → 商店审核。
-
-> 本目录只放物料与说明，**不代表已提交上架**；没有账号代为提交、没有伪造审核状态。
+1. **上游合并与索引刷新**：两个 PR 目前 `open`，需维护者审核合并；合并后商店才会出现卡片。
+2. **ASU**：它是「把包打进固件镜像」的构建服务，不是应用商店；需上游 packages feed 收录
+   `ipsense-owrt`，本次未提交、未上架。
+3. **实体设备矩阵**：实测环境 2 个均为 QEMU 虚拟机，实体路由器 0 台；接入设备后跑
+   `hw_matrix_probe.sh` 补数据。
+4. **签名源**：`openwrt/feed` 已入 `main`，但仓库未配置 GitHub Pages / CDN；
+   正式大规模分发建议换成商店源或自建源地址。
+5. **LinkEase 桌面注册**：`/usr/share/linkease/apps.d/` 的新规范仍在迁移中，
+   本包未注册桌面清单；商店入口由 `META_LUCI_ENTRY` 提供。

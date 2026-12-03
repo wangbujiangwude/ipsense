@@ -27,5 +27,5 @@
 
 ## 相关
 
-- 软件包仓库 PR（目标分支 `pending`）：istoreos/istore-repo#`{ISTORE_REPO_PR}`
+- 软件包仓库 PR（目标分支 `pending`）：istoreos/istore-repo#`869`
 - Release 与签名版产物：https://github.com/wangbujiangwude/ipsense-fnos/releases/tag/openwrt-0.3.0-r1

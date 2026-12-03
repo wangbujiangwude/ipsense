@@ -3,7 +3,7 @@
 请完成以下表格：
 * [x] 文件已经上传
 * [x] 确认PR的目标分支是`pending`
-* [x] 如果[元数据仓库](https://github.com/linkease/openwrt-app-meta/pulls)已经PR了请提供PR链接：`{APP_META_PR_URL}`
+* [x] 如果[元数据仓库](https://github.com/linkease/openwrt-app-meta/pulls)已经PR了请提供PR链接：`https://github.com/istoreos/openwrt-app-meta/pull/759`
 
 如果是全新软件：
 * [x] 是否开源软件？是（MIT）
@@ -40,5 +40,5 @@
 
 ## 相关
 
-- 元数据 PR：`{APP_META_PR_URL}`
+- 元数据 PR：`https://github.com/istoreos/openwrt-app-meta/pull/759`
 - 源码与文档：https://github.com/wangbujiangwude/ipsense-fnos/tree/main/openwrt

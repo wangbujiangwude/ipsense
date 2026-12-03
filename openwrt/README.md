@@ -124,7 +124,13 @@ opkg install ipsense-owrt_0.2.0-r1_aarch64_generic.ipk
 
 ## iStore 上架
 
-真实流程是**两个官方 PR**（见 `publish/`）：
+真实流程是**两个官方 PR**（见 `publish/`），2026-12-03 已实际提交：
+
+- 元数据 [istoreos/openwrt-app-meta#759](https://github.com/istoreos/openwrt-app-meta/pull/759) → `main`
+- 软件包 [istoreos/istore-repo#869](https://github.com/istoreos/istore-repo/pull/869) → `pending`
+
+两个 PR 均线上复核为 `open`、非 draft；**商店显示需上游合并 PR 并刷新索引**，
+合并与审核由上游维护者控制，本项目不代劳、不伪造审核状态。
 
 | 仓库 | 目标分支 | 内容 |
 |---|---|---|
