@@ -1,0 +1,11 @@
+{
+  "luci-app-ipsense": {
+    "description": "Grant access to the IP Sense LuCI menu entry",
+    "read": {
+      "uci": [ "ipsense", "ipsense-full" ]
+    },
+    "write": {
+      "uci": [ "ipsense", "ipsense-full" ]
+    }
+  }
+}

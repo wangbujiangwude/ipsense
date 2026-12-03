@@ -1,5 +1,7 @@
 6b338d9a581b08ab8ed45c3843f931391068dc813c46774c522b3d9370bef315  ipsense-owrt-full-0.3.0-r1-signed.apk
 c2d36343d60ef21e00b02748d881bebe1e6f8b95b7dcd7b59e6a8b43e38cfb4f  ipsense-owrt-0.2.0-r1-signed.apk
+ea7aaf03cfad536425bc0967161adb115790263840b2e19c4fe74c3da1b59ebb  luci-app-ipsense-0.1.0-r1-signed.apk
+ed91ff3dcdda4de99b3960f82c9ff89e17ec753a04b5ea81cf62ddf161f5eba5  luci-app-ipsense-0.1.0-r1.apk
 2942382b6f9a71da9a48f8af3e84bce5a86724dc0ff2cd3d191e2932aab2b68b  ipsense-owrt_0.2.0-r1_aarch64_generic.ipk
 af505e830c6c57693b2456ab34d59517f0046bc1e37c0db61c4e62c766ffa356  ipsense.adb
 af505e830c6c57693b2456ab34d59517f0046bc1e37c0db61c4e62c766ffa356  packages.adb
