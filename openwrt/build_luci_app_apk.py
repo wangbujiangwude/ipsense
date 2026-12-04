@@ -168,7 +168,7 @@ def main():
         ("description", "LuCI menu entry for ipsense OpenWrt port (8097 / 8099)"),
         ("arch", ARCH), ("license", "MIT"),
         ("origin", "ipsense-luci"),
-        ("url", "https://github.com/wangbujiangwude/ipsense-fnos"),
+        ("url", "https://github.com/wangbujiangwude/ipsense"),
         ("maintainer", "laowang"),
         ("depends", "luci-base"),
     ]

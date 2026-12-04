@@ -16,7 +16,7 @@ sha256sum /etc/apk/keys/ipsense-signing.rsa.pub   # 应等于 SHA256SUMS.txt 中
 ## 2. 添加源
 
 ```sh
-echo 'https://raw.githubusercontent.com/wangbujiangwude/ipsense-fnos/main/openwrt/feed' >> /etc/apk/repositories
+echo 'https://raw.githubusercontent.com/wangbujiangwude/ipsense/main/openwrt/feed' >> /etc/apk/repositories
 apk update
 apk add ipsense-owrt-full     # 完整移植版，8097
 apk add ipsense-owrt          # Rust 轻量版，8099

@@ -1,10 +1,36 @@
 # IP 动态感知（ipsense）
 
-飞牛 fnOS 原生应用（FPK），把散落的访问与扫描日志收成一张能点的地图。
+跨平台日志可视化应用：把散落的访问与扫描日志收成一张能点的地图。同时提供飞牛 fnOS 原生应用（FPK）与 OpenWrt / iStoreOS 移植版。
 
 > **只观测、不封禁、不改防火墙、不自动处置。**
 > 它只读取、汇总、展示「谁在访问我的设备」，不做实时防护、不改规则，也不会自动处置任何来源。
 > **软件永远不改防火墙设置**：需要封禁时由外部 agent 自行判断与执行，本应用不持有任何处置权限；IP 标注、提交单与提示词导出只输出结构化证据，不执行任何处置。
+
+## 支持平台与架构
+
+本仓库**统一维护**以下产物，飞牛 fnOS 与 OpenWrt 两条线的源码都在这里，后续版本一起开发与发布。
+
+| 平台 / 发行版 | 产物 | 架构 | 当前版本 | 说明 |
+|---|---|---|---|---|
+| 飞牛 fnOS（FPK 原生应用） | `ipsense_2.0.0_{all,x86,arm}.fpk` | `all` 通用 / `x86_64` / `ARM64 (aarch64)` | 2.0.0 | 主包；NAS 9 类日志、55 个 API、4 个 tab |
+| OpenWrt / iStoreOS 25.12（apk-tools 3，完整移植版） | `ipsense-owrt-full-0.3.1-r1-signed.apk` | `aarch64_generic`（musl） | 0.3.1-r1 | 8097；57 个 API（多 `/api/dirs` 与 `/api/dirs/create`）、4 个 tab |
+| OpenWrt / iStoreOS 25.12（Rust 轻量版） | `ipsense-owrt-0.2.0-r1-signed.apk` | `aarch64-unknown-linux-musl` 静态单二进制 | 0.2.0-r1 | 8099；零 crate 依赖，仅 3 个 API |
+| OpenWrt LuCI 菜单 | `luci-app-ipsense-0.1.0-r1.apk` | `noarch`（apk 架构无关字段，⛔ 不是 opkg 的 `all`） | 0.1.0-r1 | 服务 → IP 动态感知，整页跳 8097 / 8099 |
+| OpenWrt 24.10（opkg） | `ipsense-owrt_0.2.0-r1_aarch64_generic.ipk` | `aarch64_generic` | 0.2.0-r1 | gzip tar 外层（非 Debian `ar`），QEMU 真机 16/16 验证 |
+| 任意平台（agent 侧） | `ipsense-agent-bridge.zip` | 纯 Python 3.8+，跨平台 | 随 Release 发布 | 提交单 / 处置 CLI；fnOS 走原生 `fw.conf`，OpenWrt 走 fw4 / banIP |
+
+签名公钥 `ipsense-signing.rsa.pub` 与 `SHA256SUMS.txt` 随每个 Release 发布。
+apk 包由 Alpine `apk-tools-static` 的 `apk.static mkpkg` 构建（系统 apk 3.0.5 无 `mkpkg`）；
+架构无关包字段是 `noarch`，`all` 只是 iStore 仓库的目录名。
+
+### 已知边界（留待后续统一开发）
+
+- **8097 完整移植版是局域网裸 TCP、无鉴权**：目前仅建议在可信内网使用；后续统一版本会补鉴权，并与 `mh` 直连、LuCI 跳转一并适配。
+- 数据源语义不等价：fnOS 走 NAS 9 类日志，OpenWrt 走 `logread` / `nf_conntrack` / `ubus` / sysfs；22 个字段对齐但含义不同。
+- OpenWrt 侧 Lucky 设置 UI 7 行移除（后端开关保留）；Rust 轻量版只有 3 个 API，不计入功能同步度。
+- 实体路由器硬件矩阵仍为 0 台，真机验证均在 QEMU aarch64 虚拟机（iStoreOS 25.12.6 / OpenWrt 24.10）完成。
+- 两个 iStore 上架 PR 待上游合并；ASU 未提交。
+- 红线不变：**主包只观测、不封禁、不改防火墙、不自动处置**；处置由外部 agent 的 `fw` 执行。
 
 ## 它能做什么
 
@@ -24,7 +50,8 @@
 
 内网地址单独归类，不会混进公网地图里冒充「境外来源」。
 
-## 安装
+## 安装 · 飞牛 fnOS
+
 
 在飞牛 fnOS 应用中心选择「手动安装」，导入 `release/` 下对应架构的 `.fpk`：
 
@@ -35,6 +62,21 @@
 | `ipsense_2.0.0_arm.fpk` | ARM64 设备 |
 
 三个包内容一致，选与设备架构对应的即可。装完打开就能看：默认开启本机日志、路由器日志与 fnOS 审计三路，其余数据源在设置里按需开启。地图密钥需自行申请，未配置时前端只画坐标散点示意。
+
+## 安装 · OpenWrt / iStoreOS
+
+25.12（apk-tools 3）：先把 `ipsense-signing.rsa.pub` 放进 `/etc/apk/keys/`，再执行
+
+```sh
+apk add ipsense-owrt-full-0.3.1-r1-signed.apk
+apk add ipsense-owrt-full          # 用纯包名解钉 /etc/apk/world
+```
+
+> 用文件路径 `apk add` 会把路径钉进 `world`，必须补一条纯包名解钉；
+> **同版本号改内容必须先 `apk del` 再 `apk add`**，否则 apk 不会替换已装包。
+
+LuCI 菜单包、Rust 轻量版与 24.10 的 `.ipk` 见 Release Assets，完整说明在
+[openwrt/README.md](openwrt/README.md)。
 
 ## 让 agent 接管处置（可选，与 FPK 独立）
 
@@ -47,8 +89,8 @@
 
 **① 装 skill —— 把压缩包丢给 AI，只说一句话**
 
-下载 [`ipsense-agent-bridge.zip`](https://github.com/wangbujiangwude/ipsense-fnos/releases/latest/download/ipsense-agent-bridge.zip)
-（也可在 [Releases 页](https://github.com/wangbujiangwude/ipsense-fnos/releases) 的 Assets 里找到），
+下载 [`ipsense-agent-bridge.zip`](https://github.com/wangbujiangwude/ipsense/releases/latest/download/ipsense-agent-bridge.zip)
+（也可在 [Releases 页](https://github.com/wangbujiangwude/ipsense/releases) 的 Assets 里找到），
 把它拖进 AI 对话，只说：
 
 > 帮我装上它

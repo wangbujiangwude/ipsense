@@ -7,7 +7,7 @@
 
 如果是全新软件：
 * [x] 是否开源软件？是（MIT）
-* [x] 代码仓库或者官方网站：https://github.com/wangbujiangwude/ipsense-fnos / https://ipsense.de5.net
+* [x] 代码仓库或者官方网站：https://github.com/wangbujiangwude/ipsense / https://ipsense.de5.net
 
 ---
 
@@ -28,7 +28,7 @@
 | `bin/apks/aarch64_generic/nas/ipsense-owrt-0.2.0-r1.apk` | Rust 轻量版 | 4,572,687 |
 
 - 文件名均带版本号、与本仓库既有文件不重名；三个包都是 `aarch64_generic` / `noarch`，符合仓库架构约定。
-- 上传的是**未签名**构建，由本仓库索引（`istore-apk.pem`）签名后分发，避免用户设备没有我方公钥时报 `UNTRUSTED`。正式签名版、公钥与 `SHA256SUMS.txt` 见 https://github.com/wangbujiangwude/ipsense-fnos/releases/tag/openwrt-0.3.0-r1
+- 上传的是**未签名**构建，由本仓库索引（`istore-apk.pem`）签名后分发，避免用户设备没有我方公钥时报 `UNTRUSTED`。正式签名版、公钥与 `SHA256SUMS.txt` 见 https://github.com/wangbujiangwude/ipsense/releases/tag/openwrt-0.3.0-r1
 - 本软件不在 OpenWrt 官方仓库中；源码为自有构建脚本（`openwrt/build_apk.py` / `build_full_apk.py` / `build_luci_app_apk.py`），非 `openwrt-app-actions` CI 产物。
 
 ## 验证
@@ -41,4 +41,4 @@
 ## 相关
 
 - 元数据 PR：`https://github.com/istoreos/openwrt-app-meta/pull/759`
-- 源码与文档：https://github.com/wangbujiangwude/ipsense-fnos/tree/main/openwrt
+- 源码与文档：https://github.com/wangbujiangwude/ipsense/tree/main/openwrt

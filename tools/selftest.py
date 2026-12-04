@@ -2766,8 +2766,8 @@ check("⑤ 顶栏设置左侧新增关于按钮",
       "$('btnAbout').onclick" in _j32)
 check("⑤ 关于页内容完整（说明 / 注意 / 开发者 / 投喂 / 群 / GitHub）",
       all(x in _h32 for x in ("使用说明", "注意事项", "WangShao", "投喂入口",
-                              "1132993836", "wangbujiangwude/ipsense-fnos",
-                              "https://github.com/wangbujiangwude/ipsense-fnos")) and
+                              "1132993836", "wangbujiangwude/ipsense",
+                              "https://github.com/wangbujiangwude/ipsense")) and
       "images/sponsor.png" in _h32)
 check("⑤ 投喂二维码图片已随包分发且非空",
       os.path.isfile(_img32) and os.path.getsize(_img32) > 10000)

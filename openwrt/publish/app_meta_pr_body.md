@@ -3,7 +3,7 @@
 ## 应用
 
 - 名称：IP 动态感知 / IP Sense
-- 开源仓库：https://github.com/wangbujiangwude/ipsense-fnos （MIT）
+- 开源仓库：https://github.com/wangbujiangwude/ipsense （MIT）
 - 官网：https://ipsense.de5.net
 - 定位：**只观测 · 不封禁 · 不改防火墙 · 不自动处置**。离线 IP 归属地、事件时间线、提交单与预警；处置交给外部流程。
 - 主包：`ipsense-owrt-full` 0.3.0-r1（8097，Python 完整移植版，主包 UI + 55 个 API）
@@ -28,4 +28,4 @@
 ## 相关
 
 - 软件包仓库 PR（目标分支 `pending`）：istoreos/istore-repo#`869`
-- Release 与签名版产物：https://github.com/wangbujiangwude/ipsense-fnos/releases/tag/openwrt-0.3.0-r1
+- Release 与签名版产物：https://github.com/wangbujiangwude/ipsense/releases/tag/openwrt-0.3.0-r1

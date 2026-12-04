@@ -272,7 +272,7 @@ def build_bundle(app):
             "  6. 安装的 FPK 文件名（all / x86 / arm）",
             "  7. 问题出现的时间点（便于在日志里定位）",
             "",
-            "仓库：https://github.com/wangbujiangwude/ipsense-fnos",
+            "仓库：https://github.com/wangbujiangwude/ipsense",
             "排障指南：docs/排障指南.md",
             "请勿公开分享未脱敏的 config.json、events.db 或原始访问日志。",
         ])

@@ -207,7 +207,7 @@ def main():
         ("description", "ipsense OpenWrt full UI/feature port (observe-only)"),
         ("arch", _ARCH), ("license", "MIT"),
         ("origin", "ipsense-openwrt-fullport"),
-        ("url", "https://github.com/wangbujiangwude/ipsense-fnos"),
+        ("url", "https://github.com/wangbujiangwude/ipsense"),
         ("maintainer", "laowang"),
         ("depends", "python3"),
     ]

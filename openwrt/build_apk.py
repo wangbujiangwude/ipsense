@@ -180,7 +180,7 @@ def main():
         ("name", NAME), ("version", VERSION),
         ("description", "ipsense OpenWrt observe-only conntrack/logread/IP geo collector"),
         ("arch", ARCH), ("license", "MIT"), ("origin", "ipsense-openwrt-port"),
-        ("url", "https://github.com/wangbujiangwude/ipsense-fnos"),
+        ("url", "https://github.com/wangbujiangwude/ipsense"),
         ("maintainer", "laowang"),
     ]
     info_args = " ".join('--info "%s:%s"' % (k, v) for k, v in info)

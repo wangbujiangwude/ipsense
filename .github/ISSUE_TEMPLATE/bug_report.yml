@@ -16,7 +16,7 @@ body:
         两种方式都会自动抹除地图 KEY / 令牌 / 口令 / 邮箱，来访 IP 只保留前两段。
         ⚠️ **请千万不要直接粘贴未经脱敏的 `config.json`、完整日志或 `events.db`。**
 
-        完整 SOP 见 [docs/排障指南.md](https://github.com/wangbujiangwude/ipsense-fnos/blob/main/docs/%E6%8E%92%E9%9A%9C%E6%8C%87%E5%8D%97.md)。
+        完整 SOP 见 [docs/排障指南.md](https://github.com/wangbujiangwude/ipsense/blob/main/docs/%E6%8E%92%E9%9A%9C%E6%8C%87%E5%8D%97.md)。
 
   # ---------------- ① 现象与时间 ----------------
   - type: dropdown

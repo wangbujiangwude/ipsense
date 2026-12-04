@@ -13,8 +13,8 @@ META_AUTHOR:=wangbujiangwude
 META_ARCH:=aarch64
 META_TAGS:=net tool service
 META_LUCI_ENTRY:=/cgi-bin/luci/admin/services/ipsense
-META_WEBSITE:=https://github.com/wangbujiangwude/ipsense-fnos
-META_TUTORIAL:=https://github.com/wangbujiangwude/ipsense-fnos/tree/main/openwrt
+META_WEBSITE:=https://github.com/wangbujiangwude/ipsense
+META_TUTORIAL:=https://github.com/wangbujiangwude/ipsense/tree/main/openwrt
 
 include ../../meta.mk
 

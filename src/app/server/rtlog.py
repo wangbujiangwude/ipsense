@@ -307,7 +307,7 @@ def build_export(app=None, limit=EXPORT_LIMIT):
     A("  4. 截图 / 录屏，请保留顶部状态标与底图错误提示条")
     A("  5. 设备架构（uname -m）、fnOS 版本、安装的 FPK 文件名（all / x86 / arm）")
     A("")
-    A("仓库：https://github.com/wangbujiangwude/ipsense-fnos")
+    A("仓库：https://github.com/wangbujiangwude/ipsense")
     A("排障指南：docs/排障指南.md")
     A("=" * 72)
     return "\n".join(L) + "\n"

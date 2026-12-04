@@ -20,7 +20,7 @@
 
 > 详细配置在下面第三、四节；赶时间只看这一节。
 
-**① 装 skill**：从 [Releases](https://github.com/wangbujiangwude/ipsense-fnos/releases/latest)
+**① 装 skill**：从 [Releases](https://github.com/wangbujiangwude/ipsense/releases/latest)
 下载 `ipsense-agent-bridge.zip`，拖进 AI 对话说「帮我装上它」。AI 会自动放好文件、装依赖、
 一步步问 NAS 地址与账号、生成密钥对、配好可撤销授权并验证连通，**用户不用敲命令**。
 

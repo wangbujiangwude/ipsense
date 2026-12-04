@@ -6,7 +6,7 @@
   "version": "0.3.0-r1",
   "license": "MIT",
   "homepage": "https://ipsense.de5.net",
-  "repository": "https://github.com/wangbujiangwude/ipsense-fnos",
+  "repository": "https://github.com/wangbujiangwude/ipsense",
   "packages": ["ipsense-owrt-full", "ipsense-owrt"],
   "arch": ["aarch64_generic"],
   "firmware": {

@@ -122,7 +122,7 @@ python openwrt/build_ipk.py                            # 24.10 .ipk
 ```sh
 cp ipsense-signing.rsa.pub /etc/apk/keys/
 # 方式 A：加签名源
-echo 'https://raw.githubusercontent.com/wangbujiangwude/ipsense-fnos/main/openwrt/feed' >> /etc/apk/repositories
+echo 'https://raw.githubusercontent.com/wangbujiangwude/ipsense/main/openwrt/feed' >> /etc/apk/repositories
 apk update && apk add ipsense-owrt-full
 # 方式 B：直接装本地签名包（不需要 --allow-untrusted）
 apk add ipsense-owrt-full-0.3.1-r1-signed.apk

@@ -37,7 +37,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILL_SRC = os.path.join(ROOT, "skills", "ipsense-agent-bridge")
 OUT_ZIP = os.path.join(ROOT, "site", "ipsense-agent-bridge.zip")
 ASSET_NAME = "ipsense-agent-bridge.zip"
-REPO = "wangbujiangwude/ipsense-fnos"
+REPO = "wangbujiangwude/ipsense"
 FPK_PREFIX = "ipsense_"
 FILES = [
     "SKILL.md",
