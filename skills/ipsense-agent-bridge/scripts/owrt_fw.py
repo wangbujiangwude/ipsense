@@ -30,10 +30,14 @@
     临时封禁一律由 rules.json 的 expires + fw status/list 惰性补删兜底。
 
 本模块不 import mh / paramiko / fw，不自己建连接：所有远端命令都通过调用方
-注入的 run(cmd, sudo=True, timeout=40) -> (rc, stdout, stderr) 执行，
+注入的 run(cmd, sudo=False, timeout=40) -> (rc, stdout, stderr) 执行，
 便于离线自测完整替换成假 runner。
+
+★ 真机环境（2026-12-04 修复）：iStoreOS / OpenWrt 默认以 root 登录且系统里
+  没有 sudo 命令，因此本模块所有 run 调用都直连执行、不带提权；设备也没有
+  base64，状态写盘改用 printf + 同目录 tmp + mv 原子替换，不依赖任何额外
+  二进制。fnOS 侧 fw.py 的 native 链路仍走原来的提权与解码方式，零回归。
 """
-import base64
 import json
 import shlex
 import time
@@ -232,11 +236,22 @@ def load_state(run):
 
 
 def save_state(run, st):
-    blob = base64.b64encode(
-        json.dumps(st, ensure_ascii=False).encode("utf-8")).decode("ascii")
-    cmd = ("mkdir -p %s && echo %s | base64 -d > %s && chmod 644 %s" %
-           (shlex.quote(STATE_DIR), blob, shlex.quote(STATE),
-            shlex.quote(STATE)))
+    """把登记写进 rules.json，不依赖设备上的 base64。
+
+    2026-12-04 真机修复：iStoreOS / OpenWrt 没有 base64，原实现用
+    `echo <b64> | base64 -d > rules.json`，命令失败时 `>` 已把原文件截成 0 B。
+    这里改用 POSIX printf 的八进制转义（\\ooo）：把 JSON 的 UTF-8 字节逐个
+    编成 \\ooo 放进格式串，格式串里没有 %、没有引号、没有会被 shell 或
+    printf 二次解释的反斜杠，busybox ash / bash 都支持；写同目录 tmp 再
+    mv 原子替换，写入失败也不会损坏已有登记。
+    """
+    text = json.dumps(st, ensure_ascii=False, separators=(",", ":"))
+    payload = "".join("\\%03o" % b for b in (text + "\n").encode("utf-8"))
+    tmp = STATE + ".tmp"
+    cmd = ("mkdir -p %s && printf '%s' > %s && "
+           "chmod 644 %s && mv -f %s %s" %
+           (shlex.quote(STATE_DIR), payload, shlex.quote(tmp),
+            shlex.quote(tmp), shlex.quote(tmp), shlex.quote(STATE)))
     rc, out, err = run(cmd)
     return rc == 0
 
@@ -244,13 +259,13 @@ def save_state(run, st):
 # ---------------- 后端操作（run 由 fw.py 注入） ----------------
 def add(run, backend, ip):
     if backend == "fw4":
-        rc, out, err = run(fw4_add_script(ip), sudo=True, timeout=40)
+        rc, out, err = run(fw4_add_script(ip), sudo=False, timeout=40)
         ok = rc == 0 and "FW4_ADDED" in (out or "")
         return {"ok": ok, "preexisting": False,
                 "note": ("已写入 %s 的 input REJECT 规则 name=%s"
                          "（uci commit 已落盘）" % (FW4_CONF, rule_name(ip)))
                 if ok else ("fw4 写入失败：" + (err or out or "").strip()[:160])}
-    rc, out, err = run(banip_add_script(ip), sudo=True, timeout=40)
+    rc, out, err = run(banip_add_script(ip), sudo=False, timeout=40)
     pre = "BANIP_PREEXISTING" in (out or "")
     ok = rc == 0 and ("BANIP_ADDED" in (out or "") or pre)
     return {"ok": ok, "preexisting": pre,
@@ -265,7 +280,7 @@ def delete(run, backend, ip, preexisting=False):
         return {"ok": True, "changed": True,
                 "note": "该 IP 原本就在 banIP 黑名单，保留不动；只清本工具登记"}
     if backend == "fw4":
-        rc, out, err = run(fw4_del_script(ip), sudo=True, timeout=40)
+        rc, out, err = run(fw4_del_script(ip), sudo=False, timeout=40)
         changed = rc == 0 and "FW4_DELETED" in (out or "")
         ok = rc == 0 and ("FW4_DELETED" in (out or "") or
                           "FW4_NOOP" in (out or ""))
@@ -273,7 +288,7 @@ def delete(run, backend, ip, preexisting=False):
                 "note": ("已删除 %s 并 uci commit" % rule_name(ip)) if changed
                 else ("fw4 无本工具规则" if ok else
                       "fw4 删除失败：" + (err or out or "").strip()[:160])}
-    rc, out, err = run(banip_del_script(ip), sudo=True, timeout=40)
+    rc, out, err = run(banip_del_script(ip), sudo=False, timeout=40)
     changed = rc == 0 and "BANIP_DELETED" in (out or "")
     ok = rc == 0 and ("BANIP_DELETED" in (out or "") or
                       "BANIP_NOOP" in (out or ""))
@@ -285,16 +300,16 @@ def delete(run, backend, ip, preexisting=False):
 
 def list_rules(run, backend, st=None):
     if backend == "fw4":
-        rc, out, err = run(fw4_list_script(), sudo=True, timeout=30)
+        rc, out, err = run(fw4_list_script(), sudo=False, timeout=30)
         return parse_fw4_list(out)
-    rc, out, err = run(banip_list_script(), sudo=True, timeout=30)
+    rc, out, err = run(banip_list_script(), sudo=False, timeout=30)
     ip_set = set(r.get("ip", "") for r in (st or {}).get("rules", []))
     return parse_banip_list(out, ip_set)
 
 
 def reload(run, backend):
     try:
-        rc, out, err = run(reload_cmd(backend), sudo=True, timeout=40)
+        rc, out, err = run(reload_cmd(backend), sudo=False, timeout=40)
         return {"ok": rc == 0,
                 "note": ((out or "").strip() or "reload OK")[:160] if rc == 0
                 else ("reload 失败：" + (err or out or "").strip()[:160])}

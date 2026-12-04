@@ -80,10 +80,15 @@ def _backend_of(cfg):
 
 
 def _owrt(ssh, cfg, pwd):
-    """返回 (owrt_fw 模块, 注入的 run)；run 与 _run 同签名，便于离线自测。"""
+    """返回 (owrt_fw 模块, 注入的 run)；run 与 _run 同签名，便于离线自测。
+
+    ★ 2026-12-04 真机修复：iStoreOS / OpenWrt 默认以 root 直连、系统里没有
+      sudo 命令，因此这里默认 sudo=False；owrt_fw 的所有调用也显式传
+      sudo=False。fnOS native 链路仍走 sudo=True，行为零回归。
+    """
     import owrt_fw
 
-    def run(cmd, sudo=True, timeout=40):
+    def run(cmd, sudo=False, timeout=40):
         return _run(ssh, cfg, pwd, cmd, sudo=sudo, timeout=timeout)
 
     return owrt_fw, run

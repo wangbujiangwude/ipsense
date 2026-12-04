@@ -456,7 +456,7 @@ GET  /api/health                 版本与存活
 
 ## 8. OpenWrt 单独适配（2026-12-03 新增）
 
-完整移植版（`ipsense-owrt-full` 0.3.0-r1，端口 **8097**）和 Rust 轻量版（8099）
+完整移植版（`ipsense-owrt-full` 0.3.1-r1，端口 **8097**）和 Rust 轻量版（8099）
 跑在 OpenWrt / iStoreOS 上。**第 1～7 节的 fnOS 链路在这些设备上整体不可用**：
 
 | | 飞牛 fnOS（原链路） | OpenWrt / iStoreOS |
@@ -572,11 +572,16 @@ banIP 用独立 nft 表 `banIP` 的 Sets 同时覆盖 inbound/outbound，自带
   `/etc/init.d/dropbear` 里 `file_verify /etc/dropbear/authorized_keys config`
   指定，不是标准 dropbear 的 `$HOME/.ssh/authorized_keys`；引导脚本从 init.d
   动态探测该路径，探测失败兜底 `/etc/dropbear/authorized_keys`。
-- `site/ipsense-agent-bridge.zip` 与 Release 资产**仍是旧包**（不含本轮适配），
-  未重打 `.apk`、未 push、未发 Release、未滚版本号；发版需用户单独点头。
+- `site/ipsense-agent-bridge.zip`、NAS 站点与 Release 资产已随 `openwrt-0.3.1-r1`
+  发版同步（2026-12-03/04）；2026-12-04 后又修复了 skill 包两处真机环境缺口
+  并重打包、重传、更新 Release 资产与 `SHA256SUMS.txt`。
 - 8097 仍是局域网裸 TCP 无鉴权；`fw` 走 SSH 与它无关，但不要把 8097 暴露公网。
-- 两个 OpenWrt 后端**都没有在真机上执行过封禁**，只有命令生成与假 runner 断言；
-  真机验证需用户单独点头（会真实改动设备防火墙）。
+- 两个 OpenWrt 后端**已在真机完成 `ban → list → unban` 闭环**（30/30，
+  `/etc/config/firewall` 与 nft 规则集都回到基线）。真机环境有两条硬约束：
+  **设备没有 `sudo`，也没有 `base64`** —— 因此 `owrt_fw` 所有命令一律 root
+  直连（`sudo=False`），`rules.json` 用 `printf` + 同目录 tmp + `mv` 原子替换
+  写盘；`fw.py` 的 fnOS native 链路（`sudo=True` / `base64 -d`）保持原样。
+  用户设备若以非 root 登录，需自行配置等效权限，本 skill 不会尝试 `sudo`。
 
 > 记住：**OpenWrt 上同样 —— skill 是规矩，`mh` 管提交单，`fw` 管处置。**
 > 后端从 `fw.conf` 换成 `/etc/config/firewall` 或 banIP 黑名单，
