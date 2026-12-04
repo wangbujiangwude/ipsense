@@ -1,6 +1,6 @@
 # 上架 iStore · 提交状态
 
-## 已提交（2026-12-03）
+## 已提交（2026-12-03）· 2026-12-04 同步到 0.3.1-r1
 
 iStore 的真实上架路径是**两个官方 PR**；本次均用账号 `wangbujiangwude` fork 后提交，线上复核为 `open`、非 draft：
 
@@ -25,7 +25,7 @@ PR 正文按官方模板填写，附开源仓库地址、验证数据与另一�
 | 软件包 PR 正文 | `istore_pr_body.md` | 已提交，正文已回填元数据 PR 链接 |
 | 通用 PR 说明（旧） | `PR_BODY.md` | 保留作背景说明，实际提交以上面两份为准 |
 | 元数据模板（旧） | `app-meta.json` | 早期占位模板，已被官方 Makefile 取代 |
-| 签名包与校验和 | GitHub Release `openwrt-0.3.0-r1` | `SHA256SUMS.txt` 9 条，可 `sha256sum -c` |
+| 签名包与校验和 | GitHub Release `openwrt-0.3.1-r1` | `SHA256SUMS.txt` 9 条，可 `sha256sum -c` |
 | 签名公钥 | `../keys/ipsense-signing.rsa.pub` | 手动安装签名版前导入 `/etc/apk/keys/` |
 | 签名源 | `../feed/packages.adb` | 收录两个主包；菜单包走 Release 或商店 |
 | 界面截图 | `../../build/openwrt-fullport-ui-real.png` | 25.12 真机 4 tab 实拍 |
@@ -48,3 +48,18 @@ iStore 仓库用自己的 `istore-apk.pem` 对索引签名后分发。若上传�
    正式大规模分发建议换成商店源或自建源地址。
 5. **LinkEase 桌面注册**：`/usr/share/linkease/apps.d/` 的新规范仍在迁移中，
    本包未注册桌面清单；商店入口由 `META_LUCI_ENTRY` 提供。
+
+## 2026-12-04 版本同步（0.3.0-r1 → 0.3.1-r1）
+
+两个 PR 仍 `open`、上游零评论。本次把软件包 PR 里的完整版主包换成重新构建的
+`ipsense-owrt-full-0.3.1-r1.apk`（未签名，4,662,953 B，sha256 `37f33d70435e0325`），
+元数据 `Makefile` 的 `PKG_VERSION` 同步为 `0.3.1`，两个 PR 正文与本地物料统一到
+0.3.1-r1 与 57 API 口径。
+
+未签名包基于当前 `main`（`6c38396`，含仓库改名后的链接修正），与 Release
+`0.3.1-r1-signed.apk` 文件清单完全一致（27 文件），仅 `diag.py` / `rtlog.py` /
+`ui/index.html` 三个文件的仓库链接文案不同，24/27 逐字节一致；版本号、依赖
+（`python3`）与文件数相同。
+
+> 首次提交脚本 `../../build/submit_istore_prs.py` 仍写死 `0.3.0-r1`，仅作历史记录，
+> 不要重复执行；本次同步使用 `../../build/sync_istore_prs_031r1.py`。

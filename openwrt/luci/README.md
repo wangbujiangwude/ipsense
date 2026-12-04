@@ -12,7 +12,7 @@
 
 ## 为什么是独立包
 
-- 主包 `ipsense-owrt-full` 0.3.0-r1 / `ipsense-owrt` 0.2.0-r1 已完成签名与真机验收，不动它们可避免重跑整条验收链、也不影响已装用户的数据目录。
+- 主包 `ipsense-owrt-full` 0.3.1-r1 / `ipsense-owrt` 0.2.0-r1 已完成签名与真机验收，LuCI 菜单单独成包可避免重跑整条验收链、也不影响已装用户的数据目录。
 - iStore 生态惯例就是 `luci-app-*` 单独成包（仓库目录 `bin/apks/all/nas_luci/`），包内 arch 必须是 `noarch`——apk-tools 3 不认 opkg 的 `all`，写成 `all` 会被判 `uninstallable`。
 - 商店元数据用 `META_DEPENDS:=+ipsense-owrt-full +luci-app-ipsense` 一次装齐，`META_LUCI_ENTRY` 指向 `/cgi-bin/luci/admin/services/ipsense`。
 

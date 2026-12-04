@@ -3,7 +3,7 @@
   "name": "ipsense",
   "display_name_zh": "IP 动态感知",
   "display_name_en": "ipsense - IP Awareness",
-  "version": "0.3.0-r1",
+  "version": "0.3.1-r1",
   "license": "MIT",
   "homepage": "https://ipsense.de5.net",
   "repository": "https://github.com/wangbujiangwude/ipsense",
@@ -18,12 +18,12 @@
   "store_id": "<按目标商店模板填写>",
   "icon_url": "<上传到商店 CDN 后填写>",
   "short_description_zh": "只观测的连接事件感知与离线归属判定，不封禁、不改防火墙。",
-  "description_zh": "复用 fnOS 主包界面与 55 个 API，把 logread / nf_conntrack / ubus 归一化成统一事件，用随包自带的 ip2region 离线库判定归属地，提供地图、统计、提交单与预警配置四个界面。",
+  "description_zh": "复用 fnOS 主包界面与 57 个 API，把 logread / nf_conntrack / ubus 归一化成统一事件，用随包自带的 ip2region 离线库判定归属地，提供地图、统计、提交单与预警配置四个界面。",
   "screenshots": ["../../build/openwrt-fullport-ui-real.png"],
   "icons": ["../fullport/ui/images/icon_256.png", "../fullport/ui/images/icon_64.png"],
   "signing_key": "../keys/ipsense-signing.rsa.pub",
   "feed_index": "../feed/packages.adb",
   "checksums": "../SHA256SUMS.txt",
   "redline": "observe-only: no firewall writes, no blocking, no auto-action",
-  "release_tag": "openwrt-0.3.0-r1"
+  "release_tag": "openwrt-0.3.1-r1"
 }

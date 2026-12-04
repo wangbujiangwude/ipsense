@@ -4,7 +4,7 @@
 
 「IP 动态感知」的 OpenWrt 移植版：把设备上的 `logread` / `nf_conntrack` / `ubus` 事件
 归一化成统一记录，离线 `ip2region` 判定归属地，提供 4 个 tab 的地图与统计界面。
-沿用主包前端与全部 55 个 API，下游无需改动。
+沿用主包前端与全部 57 个 API（0.3.1-r1 起），下游无需改动。
 
 ## 红线（请在审核时一并确认）
 
@@ -17,7 +17,7 @@
 
 | 包 | 版本 | 端口 | 适用固件 |
 |---|---|---|---|
-| `ipsense-owrt-full` | `0.3.0-r1` | 8097 | 25.12 / apk-tools 3 |
+| `ipsense-owrt-full` | `0.3.1-r1` | 8097 | 25.12 / apk-tools 3 |
 | `ipsense-owrt` | `0.2.0-r1` | 8099 | 25.12（`.apk`）、24.10（`.ipk`） |
 
 两者可并存，数据目录分别为 `/etc/ipsense/data-full` 与 `/etc/ipsense/data`。
@@ -27,7 +27,7 @@
 
 ```sh
 cp ipsense-signing.rsa.pub /etc/apk/keys/
-apk add ipsense-owrt-full-0.3.0-r1-signed.apk
+apk add ipsense-owrt-full-0.3.1-r1-signed.apk
 apk add ipsense-owrt-full          # 解 world 钉住
 ```
 
@@ -40,12 +40,12 @@ apk add ipsense-owrt-full          # 解 world 钉住
 - 24.10：官方 24.10.4（QEMU aarch64）用真实 `opkg install` 实装成功，最终版 **16/16** 断言
   （无 `Collected errors`、无 `wfopen`、xdb 逐字节一致、防火墙行数不变）；
   期间修正了两处打包格式问题（`ar` → gzip tar、`data.tar.gz` 缺目录条目）。
-- 55 个 API 中 40 个 GET 逐端点实测非 404，15 个 POST-only 已做真实写入回归。
+- 此前一轮 55 个 API 中 40 个 GET 逐端点实测非 404、15 个 POST-only 已做真实写入回归；0.3.1-r1 新增 2 个目录浏览 API（共 57）。
 - 硬件矩阵：实测环境 2 个均为 QEMU 虚拟机，**实体路由器 0 台**；已附采集脚本与逐项判定标准，待补设备。
 
 ## 附件
 
-Release `openwrt-0.3.0-r1`：两个签名 `.apk`、24.10 `.ipk`、签名索引、
+Release `openwrt-0.3.1-r1`：两个签名 `.apk`、24.10 `.ipk`、签名索引、
 公钥、`SHA256SUMS.txt`、skill 包 `ipsense-agent-bridge.zip`。
 
 > 本文件是提交文案模板，需由仓库所有者在目标商店 / packages feed 仓库实际发起 PR。

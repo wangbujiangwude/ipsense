@@ -29,7 +29,7 @@ apk add ipsense-owrt          # Rust 轻量版，8099
 
 ```sh
 sha256sum -c SHA256SUMS.txt
-apk.static verify --keys-dir /etc/apk/keys ipsense-owrt-full-0.3.0-r1-signed.apk
+apk.static verify --keys-dir /etc/apk/keys ipsense-owrt-full-0.3.1-r1-signed.apk
 ```
 
 ## 边界
