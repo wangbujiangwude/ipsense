@@ -29,6 +29,7 @@ import paramiko
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OW = ROOT / "openwrt"
 SRC = OW / "luci"
+SCRIPTS = OW / "luci-scripts"      # 安装钩子：单独上传，不进 rootfs payload
 DIST = OW / "dist"
 BUILD = ROOT / "build"
 STAGE = BUILD / "_luci_apk_staging"
@@ -47,6 +48,7 @@ REMOTE_ROOT = "/tmp/ipsense-luci-build"
 REMOTE_FS = REMOTE_ROOT + "/rootfs"
 REMOTE_SIGN_KEY = REMOTE_ROOT + "/signing.rsa"
 REMOTE_KEYS_DIR = REMOTE_ROOT + "/keys"
+REMOTE_LUCI_SCRIPTS = REMOTE_ROOT + "/scripts"
 APK_STATIC = "/tmp/apkstatic/sbin/apk.static"
 OUT_NAME = "%s-%s%s.apk" % (NAME, VERSION, "-signed" if SIGN_KEY_LOCAL else "")
 OUT = BUILD / ("_openwrt_luci_apk_build_signed.json" if SIGN_KEY_LOCAL
@@ -131,7 +133,8 @@ def main():
     rc, out, _ = run("test -x %s && echo OK" % APK_STATIC, 30)
     if "OK" not in out:
         raise SystemExit("remote apk.static missing, run openwrt/prepare_build_env.py first")
-    run("rm -rf %s && mkdir -p %s %s" % (REMOTE_ROOT, REMOTE_FS, REMOTE_KEYS_DIR), 30)
+    run("rm -rf %s && mkdir -p %s %s %s" %
+        (REMOTE_ROOT, REMOTE_FS, REMOTE_KEYS_DIR, REMOTE_LUCI_SCRIPTS), 30)
     sftp = cli.open_sftp()
 
     def ensure_dir(d):
@@ -160,6 +163,18 @@ def main():
         sftp.chmod(REMOTE_SIGN_KEY, 0o600)
         sftp.put(str(PUB_KEY_LOCAL), REMOTE_KEYS_DIR + "/ipsense-signing.rsa.pub")
         sftp.chmod(REMOTE_KEYS_DIR + "/ipsense-signing.rsa.pub", 0o644)
+
+    # 安装钩子单独上传：清 LuCI 菜单缓存 + 重载 rpcd，装完即可见菜单
+    hook = SCRIPTS / "post-install"
+    if not hook.is_file():
+        raise SystemExit("luci post-install hook missing: %s" % hook)
+    sftp.put(str(hook), REMOTE_LUCI_SCRIPTS + "/post-install")
+    sftp.chmod(REMOTE_LUCI_SCRIPTS + "/post-install", 0o755)
+    result["install_hook"] = {
+        "path": str(hook.relative_to(ROOT)).replace("\\", "/"),
+        "size": hook.stat().st_size,
+        "sha256": sha256(hook.read_bytes()),
+    }
     sftp.close()
 
     # ---------- 3) mkpkg ----------
@@ -174,10 +189,12 @@ def main():
     ]
     info_args = " ".join('--info "%s:%s"' % (k, v) for k, v in info)
     sign_arg = ('--sign-key "%s"' % REMOTE_SIGN_KEY) if SIGN_KEY_LOCAL else ""
+    script_args = '--script "post-install:%s/post-install"' % REMOTE_LUCI_SCRIPTS
     out_remote = REMOTE_ROOT + "/" + OUT_NAME
-    mk = ("cd %s && SOURCE_DATE_EPOCH=0 %s mkpkg %s %s "
+    mk = ("cd %s && SOURCE_DATE_EPOCH=0 %s mkpkg %s %s %s "
           "--files \"%s\" --output \"%s\" 2>&1") % (
-              REMOTE_ROOT, APK_STATIC, info_args, sign_arg, REMOTE_FS, out_remote)
+              REMOTE_ROOT, APK_STATIC, info_args, sign_arg, script_args,
+              REMOTE_FS, out_remote)
     rc, out, err = run(mk, 300)
     result["mkpkg_output"] = (out or err)[-1600:]
     print("mkpkg rc=%s\n%s" % (rc, result["mkpkg_output"][-500:]))
@@ -197,6 +214,8 @@ def main():
                   (APK_STATIC, out_remote),
         "paths": "%s adbdump %s 2>&1 | grep -E 'name: (luci-app-ipsense.json|full.js|lite.js|logo.png|luci-app-ipsense.list)'" %
                  (APK_STATIC, out_remote),
+        "hook_remote": "ls -l %s/post-install && head -3 %s/post-install" %
+                       (REMOTE_LUCI_SCRIPTS, REMOTE_LUCI_SCRIPTS),
     }
     for k, cmd in checks.items():
         _, out2, err2 = run(cmd, 120)
@@ -245,6 +264,9 @@ def main():
         and "OK" in result.get("check_verify", "")
         and local_out.stat().st_size > 1000
         and len(file_records) >= 5
+        and hook.is_file()
+        and "--script" in mk
+        and "post-install" in result.get("check_hook_remote", "")
         and all(x in result.get("check_paths", "") for x in
                 ["luci-app-ipsense.json", "full.js", "lite.js",
                  "logo.png", "luci-app-ipsense.list"])

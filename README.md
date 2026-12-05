@@ -72,10 +72,29 @@ apk add ipsense-owrt-full-0.3.1-r1-signed.apk
 apk add ipsense-owrt-full          # 用纯包名解钉 /etc/apk/world
 ```
 
+**装完怎么打开**：`apk add` 的终端输出会直接打印访问地址，形如
+`打开入口  http://192.168.3.20:8097/`。浏览器打开这个地址就是完整版界面
+（把 IP 换成自己路由器的 LAN 地址）；不需要等 LuCI、不需要重启设备。
+
 > 用文件路径 `apk add` 会把路径钉进 `world`，必须补一条纯包名解钉；
 > **同版本号改内容必须先 `apk del` 再 `apk add`**，否则 apk 不会替换已装包。
 
-LuCI 菜单包、Rust 轻量版与 24.10 的 `.ipk` 见 Release Assets，完整说明在
+**想要 LuCI 菜单**（服务 → IP 动态感知），菜单是独立的第三个包，需另外安装：
+
+```sh
+apk add luci-app-ipsense-0.1.0-r1-signed.apk
+apk add luci-app-ipsense          # 解 world 钉住
+```
+
+菜单包安装时会自动清理 LuCI 菜单缓存并重载 `rpcd`，**退出并重新登录 LuCI** 后
+到「服务 → IP 动态感知」打开，同级还有「轻量版 · 8099」。
+
+> 主包本身不含任何 LuCI 文件，只装主包**不会**在「服务」里出现菜单项 ——
+> 这是刻意的分包设计（改菜单不必重签 4.6 MB 主包），不是安装失败。
+> 若菜单仍不显示，手动补 `rm -f /tmp/luci-indexcache.*.json` +
+> `/etc/init.d/rpcd reload` 并用无痕窗口重新登录。
+
+Rust 轻量版、24.10 的 `.ipk` 与全部资产见 Release Assets，完整说明在
 [openwrt/README.md](openwrt/README.md)。
 
 ## 让 agent 接管处置（可选，与 FPK 独立）

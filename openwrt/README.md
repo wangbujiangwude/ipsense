@@ -21,7 +21,8 @@
   **2026-12-03 起不再宣称「全部逐字节一致」**：路径体系、目录选择器、诊断包、配置归一化等
   模块已做 OpenWrt 单独适配，详见下一节对照表。
 - Rust 版是轻量原型：运行时唯一外部命令 `logread`，JSONL + `.seen-<date>` 持久化去重，自带 19 条 IPv6 前缀表。
-- LuCI 菜单包是独立的第三个包（改菜单不必重签主包），只释放静态文件，不启服务、不改配置。
+- LuCI 菜单包是独立的第三个包（改菜单不必重签主包），只释放静态文件；
+  `post-install` 仅清 LuCI 菜单缓存并重载 `rpcd`，不启服务、不改配置、不碰防火墙。
 
 ## 目录
 
@@ -129,11 +130,26 @@ apk add ipsense-owrt-full-0.3.1-r1-signed.apk
 apk add ipsense-owrt-full          # 解除 world 钉住
 ```
 
+**装完先打开界面**：主包 `apk add` 的终端输出会打印
+`打开入口  http://<LAN-IP>:8097/`，浏览器直接访问即可（用 `uci get network.lan.ipaddr`
+可查 LAN 地址）；不需要 LuCI、不需要重启设备。
+
 加 LuCI 菜单（服务 → IP 动态感知）：
 
 ```sh
 apk add luci-app-ipsense-0.1.0-r1-signed.apk
+apk add luci-app-ipsense          # 解 world 钉住
+```
+
+菜单包内置 `post-install` 钩子，会自动执行
+`rm -f /tmp/luci-indexcache.*.json` 与 `/etc/init.d/rpcd reload`；
+**退出并重新登录 LuCI** 后即可在「服务 → IP 动态感知」看到入口。
+若仍不显示，手动补一次：
+
+```sh
 rm -f /tmp/luci-indexcache.*.json   # 让 LuCI 重建合并菜单树
+/etc/init.d/rpcd reload             # 加载新的 ACL group
+# 浏览器无痕窗口重新登录 LuCI
 ```
 
 菜单首项「完整版 · 8097」点开直接跳 8097，同级「轻量版 · 8099」跳 8099；

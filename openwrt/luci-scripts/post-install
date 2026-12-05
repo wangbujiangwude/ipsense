@@ -1,0 +1,18 @@
+#!/bin/sh
+# 菜单包只释放静态文件；这里重建 LuCI 合并菜单树并重载 ACL，
+# 让「服务 → IP 动态感知」在安装后即可出现（不启服务、不改配置、不碰防火墙）。
+[ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
+
+# LuCI 会缓存合并后的菜单树，缓存不删不会重建
+rm -f /tmp/luci-indexcache.*.json 2>/dev/null
+
+# rpcd 启动时加载 /usr/share/rpcd/acl.d/*.json；重载以纳入新的 ACL group
+[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd reload >/dev/null 2>&1
+
+echo ""
+echo "  IP 动态感知 · LuCI 菜单已安装"
+echo "  请退出并重新登录 LuCI → 服务 → IP 动态感知"
+echo "  也可直接打开  http://<路由器IP>:8097/  完整版"
+echo "               http://<路由器IP>:8099/  轻量版"
+echo ""
+exit 0

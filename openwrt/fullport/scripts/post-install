@@ -3,4 +3,14 @@
 [ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
 [ -x /etc/init.d/ipsense-full ] && /etc/init.d/ipsense-full enable
 [ -x /etc/init.d/ipsense-full ] && /etc/init.d/ipsense-full start
+
+# 安装完成给出访问入口（只打印，不写任何系统配置 / 不改防火墙）
+LAN_IP="$(uci -q get network.lan.ipaddr 2>/dev/null)"
+[ -z "${LAN_IP}" ] && LAN_IP="<路由器LAN地址>"
+echo ""
+echo "  IP 动态感知 · 完整版已安装"
+echo "  打开入口  http://${LAN_IP}:8097/"
+echo "  LuCI 菜单  另装 luci-app-ipsense 后，服务 → IP 动态感知"
+echo "             （菜单包安装后需重新登录 LuCI 才会出现）"
+echo ""
 exit 0
