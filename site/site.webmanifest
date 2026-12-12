@@ -1,0 +1,21 @@
+{
+  "name": "IP 动态感知 ipsense",
+  "short_name": "ipsense",
+  "description": "把散落的日志收成一张地图 — 只观测，不封禁。",
+  "icons": [
+    {
+      "src": "./favicon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./favicon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "theme_color": "#e8e8e5",
+  "background_color": "#e8e8e5"
+}
