@@ -1,0 +1,25 @@
+ipsense · 陆地轮廓数据来源声明
+
+「3D 地球」与「全球分布」两个图层中用于判断「该点 / 该经纬格是否在陆地上」的
+二值标记，衍生自开源 SVG 地图包 @svg-maps/world
+（https://github.com/VictorCazanave/svg-maps）。
+
+  作者：Victor Cazanave / MapSVG
+  许可：Creative Commons Attribution 4.0 International（CC-BY-4.0）
+  许可全文：https://creativecommons.org/licenses/by/4.0/
+
+本项目所做的改动：
+
+  1. 3D 地球（ui/app.js 的 GLOBE_LAND_B64）
+     离线栅格化为陆地掩膜，再按 Fibonacci 球面点阵索引量化为 20000 位二值标记。
+
+  2. 全球分布（ui/app.js 的 GEO_LAND_B64）
+     同一份陆地掩膜按 0.5° 经纬网格量化为 720 × 280 格（覆盖 lat 80 ~ -60），
+     每行以「(段数 << 1 | 起始值)」varint + 各段长度 varint（陆海交替）编码。
+
+  两种标记都只表达「是否在陆地上」，不含也不绘制任何国界、省界、国名或国家码。
+
+界面内署名位置（2026-12-11 调整）：
+  · 「全球分布」图层左下角 #geoNote
+  · 「关于」弹窗的「数据来源与合规」小节（3D 地球的视觉声明已按用户要求移除，
+    CC-BY-4.0 署名改放这里，许可要求不因视觉删减而失效）

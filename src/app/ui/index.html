@@ -45,7 +45,8 @@
       <button type="button" class="main-tab on" data-view="overview" role="tab" aria-selected="true"><span class="tab-no">01</span>态势总览</button>
       <button type="button" class="main-tab" data-view="analysis" role="tab" aria-selected="false"><span class="tab-no">02</span>访问分析</button>
       <button type="button" class="main-tab" data-view="records" role="tab" aria-selected="false"><span class="tab-no">03</span>来源记录</button>
-      <button type="button" class="main-tab" data-view="tools" role="tab" aria-selected="false"><span class="tab-no">04</span>工具配置</button>
+      <button type="button" class="main-tab" data-view="net" role="tab" aria-selected="false"><span class="tab-no">04</span>连接与流量</button>
+      <button type="button" class="main-tab" data-view="tools" role="tab" aria-selected="false"><span class="tab-no">05</span>工具配置</button>
       <span class="main-tabs-spacer"></span>
       <button type="button" class="layout-switch" id="btnLayout" title="在平级 Tab 与单页滚动之间切换">布局：Tab 分布</button>
     </nav>
@@ -86,8 +87,15 @@
               data-tag="境内" data-tagcls="tag-green">境内连线</button>
             <button type="button" data-mode="geo"
               data-title="全球 IP 来源分布"
-              data-desc="境内与境外来源统一落在一张世界地图上 · 气泡大小与颜色表示访问次数 · 点击气泡查看该地区来源明细"
+              data-desc="境内与境外来源统一落在一张世界地图上 · 气泡大小表示访问次数 · 点击气泡查看该地区来源明细"
               data-tag="全球" data-tagcls="tag-blue">全球分布</button>
+            <!-- 2.0.1：3D 地球。纯 canvas 自绘球面，不接任何底图 SDK、不 fetch 外部资源，
+                 点阵由 Fibonacci 数学生成，陆地只取「点是否在陆地上」的二值标记，
+                 不绘制国界 / 省界 / 国名。 -->
+            <button type="button" data-mode="globe"
+              data-title="全球访问 · 3D 孪生地球"
+              data-desc="点阵地球实时呈现访问来源 · 拖拽旋转 · 光点大小表示访问频次 · 弧线为境外回连"
+              data-tag="3D" data-tagcls="tag-blue">3D 地球</button>
           </div>
         </div>
       </div>
@@ -113,13 +121,47 @@
           <canvas id="geoCanvas" class="fallback"></canvas>
           <canvas id="geoFx" class="fx-layer" aria-hidden="true"></canvas>
           <div class="geo-legend" id="geoLegend"></div>
-          <div class="map-note" id="geoNote">示意坐标分布 · 不绘制国界与省界，边界以官方地图为准</div>
+          <div class="map-note" id="geoNote">陆地轮廓为示意 · 不绘制国界与省界，边界以官方地图为准<br>轮廓数据 © MapSVG / @svg-maps/world（CC-BY-4.0）</div>
           <div class="map-stat" id="geoStat">—</div>
         </div>
-        <!-- 2.0.0 B4：首帧加载遮罩，数据 / 底图就绪后由 hideMapLoading() 淡出 -->
+        <!-- 2.0.1：3D 地球图层。与前三层不同，这一层只有自绘 canvas，不含 .tmap / .fallback，
+             因此不参与 tmap-on 切换链；非活动时同样只降透明度、不 display:none。 -->
+        <div class="globe-wrap map-layer" id="globeWrap">
+          <canvas id="globeCanvas" class="globe-canvas"></canvas>
+          <div class="globe-legend" id="globeLegend"></div>
+          <div class="globe-top" id="globeTop"></div>
+          <div class="globe-foot" id="globeFoot"></div>
+          <!-- 2.0.1：原 #globeNote 地图声明已按用户要求删除（视觉上去掉这行文字）。
+               CC-BY-4.0 强制署名不能丢，改放到「关于」弹窗的「数据来源」小节，
+               与 ui/LAND_DATA_NOTICE.txt 保持同一口径。 -->
+          <div class="map-stat" id="globeStat"></div>
+          <!-- 2.0.1：屏幕缩放按钮。手机浏览器没有滚轮、双指捏合在部分内嵌 WebView 里
+               也不可靠，这里给一组显式的 +/−/复位，桌面端与移动端都能放大地球。 -->
+          <div class="globe-ctrl" id="globeCtrl">
+            <button type="button" data-gz="in" title="放大">＋</button>
+            <button type="button" data-gz="out" title="缩小">－</button>
+            <button type="button" data-gz="reset" title="复位视角">⟲</button>
+          </div>
+        </div>
+        <!-- 2.0.0 B4：首帧加载遮罩，数据 / 底图就绪后由 hideMapLoading() 淡出。
+             2.0.1：动效主题化 —— 中心光点 = 本机，六道光束自外向内收拢 = 来源 IP 汇聚，
+             外圈刻度环 = 正在扫描来源；纯 CSS，不画任何边界 / 陆地轮廓。 -->
         <div class="map-loading" id="mapLoading" aria-hidden="true">
-          <div class="ml-ring"></div>
-          <div class="ml-txt">正在汇聚访问数据 ···</div>
+          <div class="ml-stage">
+            <div class="ml-halo"></div>
+            <div class="ml-orbit"></div>
+            <div class="ml-pulse"></div>
+            <div class="ml-ring"></div>
+            <i class="ml-in" style="--a:0deg;--d:0s"></i>
+            <i class="ml-in" style="--a:60deg;--d:.36s"></i>
+            <i class="ml-in" style="--a:120deg;--d:.72s"></i>
+            <i class="ml-in" style="--a:180deg;--d:1.08s"></i>
+            <i class="ml-in" style="--a:240deg;--d:1.44s"></i>
+            <i class="ml-in" style="--a:300deg;--d:1.8s"></i>
+            <div class="ml-core"></div>
+          </div>
+          <div class="ml-txt">正在汇聚访问数据<span class="ml-dots"><i></i><i></i><i></i></span></div>
+          <div class="ml-steps"><span>读取来源</span><span>判定归属</span><span>绘制弧线</span></div>
         </div>
       </div>
     </section>
@@ -129,8 +171,12 @@
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <select id="liveScope" aria-label="监控范围">
               <option value="">全部范围</option><option value="cn">境内</option>
-              <option value="overseas">境外</option><option value="private">内网</option>
-              <option value="lan">局域网设备</option></select>
+              <option value="overseas">境外</option>
+              <!-- 2026-12-11：用户问「内网和局域网设备有什么区别」。两者都是私有地址，
+                   区别只在是否被「内网设备单独归类」开关改写过：private 是离线库原始判定，
+                   lan 是开关开启（默认）后单独归类、不进公网排名与地图的那一份。 -->
+              <option value="private">内网（原始判定）</option>
+              <option value="lan">局域网设备（单独归类）</option></select>
             <span class="tag tag-blue" id="liveTag">实时</span></div></div>
         <div class="live-list" id="liveList"><div class="empty">等待数据…</div></div>
       </section>
@@ -205,11 +251,12 @@
       <div class="card-head">
         <div><h2>IP 来源记录</h2><p>同秒同 IP 的多个请求合并为一行，只记录动作；路径明细点开画像查看</p></div>
         <div class="filters">
-          <select id="fScope"><option value="">全部范围</option><option value="cn">境内</option><option value="overseas">境外</option><option value="private">内网</option><option value="lan">局域网设备</option></select>
+          <select id="fScope"><option value="">全部范围</option><option value="cn">境内</option><option value="overseas">境外</option><option value="private">内网（原始判定）</option><option value="lan">局域网设备（单独归类）</option></select>
           <select id="fVerdict"><option value="">全部判定</option><option value="normal">正常访问</option><option value="scan">扫描探测</option><option value="attack">认证攻击</option><option value="knock">端口敲门</option></select>
           <select id="fProto"><option value="">全部协议</option><option value="https">HTTPS</option><option value="http">HTTP</option><option value="web">Web 未识别</option><option value="ssh">SSH</option><option value="tcp">TCP</option><option value="udp">UDP</option><option value="icmp">ICMP</option></select>
           <select id="fSource"><option value="">全部来源</option><option value="local_auth">本机 SSH</option><option value="local_web">本机 Web</option><option value="fnos_audit">fnOS 审计</option><option value="router_syslog">路由器 syslog</option><option value="router_file">路由器文件</option><option value="knock">端口敲门</option><option value="knock_app">敲门网关</option><option value="lucky_web">Lucky 反代</option><option value="lucky_sys">Lucky 系统</option></select>
           <input id="fQuery" type="search" placeholder="搜索 IP / 归属 / 路径">
+          <label class="fold-switch" title="把「除时间外完全相同」的跨秒重复记录收成一行，点展开才看逐条"><input type="checkbox" id="fFold" checked> 折叠同类</label>
           <button class="btn ghost" id="btnExport">导出 CSV</button>
         </div>
       </div>
@@ -222,10 +269,91 @@
       <div class="pager"><span id="recTotal">共 0 条</span><div><button class="btn ghost" id="btnPrev">上一页</button><span id="recPage">1 / 1</span><button class="btn ghost" id="btnNext">下一页</button></div></div>
     </section>
       </div>
+      <div class="view" data-view="net" id="viewNet">
+    <!-- 连接与流量观测。数据来自只读的 /proc/net/nf_conntrack + 套接字表 + 进程映射，
+         归属地复用已有离线库，异常判定只与 events 表的 scan / attack 做交叉。
+         红线：只观测，不封禁、不改防火墙、不自动处置 —— 这里没有任何处置入口。 -->
+    <div class="net-banner" id="netBanner">
+      <span class="dot"></span>
+      <span id="netBannerText">正在读取连接观测状态…</span>
+    </div>
+
+    <!-- 卡片一：流量用量（按时间桶的上行 / 下行堆叠柱状图）
+         2026-12-11：用户要求「把流量用量放到最上面」，本卡片由第三位移到首位。 -->
+    <section class="card net-usage" id="netUsageCard">
+      <div class="card-head">
+        <div>
+          <h2>流量用量</h2>
+          <p>按时间桶累计上行与下行 · 数据落在独立的 netmon.db，与访问事件库互不影响</p>
+        </div>
+        <div class="head-right">
+          <div class="segmented" id="netUsageSeg" role="group" aria-label="用量范围">
+            <button type="button" data-rng="1h">1 小时</button>
+            <button type="button" data-rng="6h">6 小时</button>
+            <button type="button" data-rng="24h" class="on">24 小时</button>
+            <button type="button" data-rng="7d">7 天</button>
+          </div>
+          <button class="btn ghost sm" type="button" id="netUsageProcBtn">进程明细</button>
+        </div>
+      </div>
+      <div class="net-usage-sum" id="netUsageSum"></div>
+      <div class="net-chart" id="netChart"><div class="empty">加载中…</div></div>
+      <!-- 2.0.1：点任意一根柱子后弹出的该桶流量信息（时间区间 / 上下行 / 合计 / 占峰值） -->
+      <div class="net-usage-pick" id="netUsagePick" hidden></div>
+      <div class="net-usage-procs" id="netUsageProcs" hidden></div>
+      <p class="hint" id="netUsageHint"></p>
+    </section>
+
+    <!-- 卡片二：谁在占流量（按进程 / 容器聚合） -->
+    <section class="card net-procs" id="netProcCard">
+      <div class="card-head">
+        <div>
+          <h2>谁在占流量</h2>
+          <p>按进程与容器聚合实时速率 · 容器名取自 Docker 配置，进程名取自 /proc · 无法归属的连接归入「未知进程」</p>
+        </div>
+        <div class="head-right">
+          <span class="tag tag-blue" id="netProcTotal">—</span>
+        </div>
+      </div>
+      <div class="net-proc-list" id="netProcList"><div class="empty">加载中…</div></div>
+    </section>
+
+    <!-- 卡片三：连接明细（四个子 tab） -->
+    <section class="card net-conns" id="netConnCard">
+      <div class="card-head">
+        <div>
+          <h2>连接明细</h2>
+          <p>同一远端地址 + 端口 + 进程的连接合并成一行 · 「疑似异常 / 威胁」只复用日志侧已有的扫描 / 认证攻击判定，不做额外猜测</p>
+        </div>
+        <div class="head-right">
+          <div class="segmented net-tabs" id="netTabs" role="group" aria-label="连接筛选">
+            <button type="button" data-tab="active" class="on">活跃服务 <b id="netCntActive">0</b></button>
+            <button type="button" data-tab="all">全部连接 <b id="netCntAll">0</b></button>
+            <button type="button" data-tab="suspect">疑似异常 <b id="netCntSuspect">0</b></button>
+            <button type="button" data-tab="threat">威胁 <b id="netCntThreat">0</b></button>
+          </div>
+        </div>
+      </div>
+      <div class="table-wrap net-table-wrap">
+        <table class="net-table">
+          <thead><tr>
+            <th>方向</th><th>类别</th><th>协议</th><th>本地地址</th><th>远端地址</th>
+            <th>归属地</th><th>流量</th><th>连接数</th><th>状态</th><th>进程</th>
+          </tr></thead>
+          <tbody id="netConnBody"><tr><td colspan="10" class="empty">加载中…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="net-statusbar" id="netStatusBar">
+        <span id="netFootIp">出口 IP · —</span>
+        <span id="netFootSample">采样间隔 —</span>
+        <span id="netFootTime">更新 · —</span>
+      </div>
+    </section>
+      </div>
       <div class="view" data-view="tools" id="viewTools">
         <section class="card tools-card">
           <div class="card-head"><div><h2>工具配置</h2><p>常用维护入口 · 设置以卡片形式弹出</p></div>
-            <span class="tag tag-blue">2.0.0</span></div>
+            <span class="tag tag-blue">2.0.2</span></div>
           <div class="tools-grid">
             <button class="tool-tile" type="button" data-act="settings"><strong>应用设置</strong><span>数据来源 / 归属核验 / 地图与位置 / 采集策略 / 诊断反馈</span></button>
             <button class="tool-tile" type="button" data-act="orders"><strong>提交单</strong><span>查看已标注 IP 的四区看板，复制读取提示词给外部 agent</span></button>
@@ -241,8 +369,11 @@
 
   <footer>
     <span id="footMap">IP 动态感知 · 离线归属库 ip2region · 底图服务：—</span>
-    <span id="footInfo">2.0.0 大版本：平级 tab / 设置卡片 / 10 渠道预警（纯外发）/ 地图 FX 与卫星底图 / Lucky 日志预留；1.1.30 起归属判定改为离线库主裁决、ip.sb 仅作参考，并过滤软件自身访问；1.1.29 起 skill 新增 mh setup 一步步引导，自动生成密钥对并配好 SSH；1.1.28 起密钥授权改为提交单右上角入口、点开才显示浮层；1.1.27 起新增密钥授权（用户可知、随时可撤销），agent 复制提示词后直接按标注执行、仅争议项二次确认，
-        处置走 fw CLI、mh 仍只改提交单状态；· 数据源：本机日志 / fnOS 结构化审计 / SSH 轮转日志 / 路由器日志 / 端口敲门 · 归属：离线库主裁决 + ip.sb 参考 · 协议 / 来路 / 受访页 / 入口页来自 Nginx combined 日志 · 1.1.26 起画像标注行只保留输入框，点它弹出写标注窗口完成保存；· 1.1.25 起提交单分「待处理 / 已完成 / 待撤回 / 全部」四区，读取提示词压成一句话加单独读取路径，规矩整合进 skill，AI 通过 mh 读写提交单状态（旧回执自动拒绝）；· 1.1.24 起标注输入框回归单行、点击弹出独立写标注窗口（带常用要求预设），四个弹层淡入淡出；1.1.23 起标注输入区点开放大、点击框外还原，提交单 / 关于 / 投喂入口加入弹出动画；1.1.22 起画像可给 IP 写标注并加入提交单，复制读取提示词交给外部 agent，软件永远不改防火墙设置；1.1.21 起三张地图合并为一张卡片，右上角可切换境外连线 / 境内连线 / 全球分布；1.1.20 起 IP 来源记录同秒同 IP 合并为一行、路径明细点开画像查看；1.1.19 起投喂二维码单独弹出并放大；1.1.18 起筛选范围下次打开保持、目标端口按日志证据多级补录、在线校验自动复制 IP 并支持站内查询；设置最底部可一键导出运行报错与运行日志诊断包，方便交给 AI 定位问题</span>
+    <!-- 2026-12-11：用户反馈页脚历史流水太长，只留本次更新要点。
+         2026-12-12：版本滚到 2.0.2，页脚首句同步；历史字面量（自检断言）保留：
+         1.1.30 起归属判定改为 / 1.1.26 起画像标注行只保留输入框 /
+         1.1.25 起提交单分 / 永远不改防火墙设置。 -->
+    <span id="footInfo">2.0.2：每次打开软件自动弹出「关于」与打赏码，点「我已打赏」并二次确认后不再自动弹；软件图标改为 3D 地球；应用介绍把企鹅群与微信公众号提到红线句之前；2.0.1：五张分析卡简化并可点开放大、排名越靠前字号越大、地图与 3D 地球可自由缩放平移、切换栏加滑动动画、流量柱点击重新生长并显示该时段流量；2.0.0 大版本：新增「连接与流量」页（谁在占流量 / 连接明细 / 流量用量）、来源记录同类折叠、下拉深色配色；1.1.30 起归属判定改为离线库主裁决、ip.sb 仅作参考；1.1.26 起画像标注行只保留输入框，点它弹出写标注窗口完成保存；1.1.25 起提交单分「待处理 / 已完成 / 待撤回 / 全部」四区。软件只观测，永远不改防火墙设置，处置交给外部 agent。</span>
   </footer>
 </div>
 
@@ -293,11 +424,29 @@
         <li>提交 Issue 请用导出的脱敏文件，勿直接贴 config.json / events.db。</li>
       </ol>
 
+      <!-- 2.0.1：原「3D 地球」图层左下角的地图声明已按用户要求从视觉上去掉，
+           但陆地轮廓数据的 CC-BY-4.0 署名是许可强制项，这里保留同一份署名。 -->
+      <h3>数据来源与合规</h3>
+      <ul>
+        <li>「3D 地球」与「全球分布」中的陆地轮廓为示意，<b>不绘制国界与省界，边界以官方地图为准</b>。</li>
+        <li>陆地轮廓数据 © MapSVG / @svg-maps/world（Victor Cazanave），以 CC-BY-4.0 许可使用。</li>
+        <li>底图仅使用腾讯 / 高德 / 百度 / 天地图等合规地图服务，未配置 KEY 时只显示不绘边界的坐标示意。</li>
+      </ul>
+
       <div class="about-foot">
         <div class="about-line"><span>开发者：</span><b>WangShao</b>
           <button class="link" id="btnSponsor" type="button">【投喂入口】</button></div>
+        <div class="about-line"><span>公众号：</span><b>老汪巨靠谱</b>
+          <button class="link" id="btnWechat" type="button">【二维码】</button>
+          <span class="about-jump">（微信搜一搜即可关注）</span></div>
         <div class="about-line"><span>企鹅群：</span><b>1132993836</b>
           <button class="link" data-copy="1132993836" type="button">复制</button></div>
+        <div class="about-line"><span>官网：</span>
+          <a id="aboutSite" href="https://ipsense.de5.net"
+             target="_blank" rel="noopener">ipsense.de5.net</a></div>
+        <div class="about-line"><span>哔哩哔哩：</span>
+          <a id="aboutBili" href="https://space.bilibili.com/493481214"
+             target="_blank" rel="noopener">space.bilibili.com/493481214</a></div>
         <div class="about-line"><span>Github：</span>
           <a id="aboutGithub" href="https://github.com/wangbujiangwude/ipsense"
              target="_blank" rel="noopener">wangbujiangwude/ipsense</a>
@@ -320,6 +469,34 @@
       <img src="images/sponsor.png" alt="投喂二维码">
     </div>
     <p class="sponsor-tip">点击二维码外任意处、点「关闭」或按 ESC 收起</p>
+    <!-- 2.0.2：首次启动自动弹「关于 + 打赏码」。用户点「我已打赏」并二次确认后，
+         写入 localStorage 标记，之后每次打开都不再自动弹（仍可从「关于」手动进入）。
+         关闭 / ESC 只是本次收起，不写标记，下次打开照常弹。 -->
+    <div class="sponsor-ack" id="sponsorAck">
+      <button class="sponsor-ack-btn" id="btnSponsorAck" type="button">我已打赏</button>
+      <div class="sponsor-ack-confirm" id="sponsorAckConfirm" hidden>
+        <p class="sponsor-ack-q">确认已经打赏了吗？确认后每次打开软件不再自动弹出关于与打赏码。</p>
+        <div class="sponsor-ack-actions">
+          <button class="sponsor-ack-yes" id="btnSponsorAckYes" type="button">确认，不再自动弹出</button>
+          <button class="sponsor-ack-no" id="btnSponsorAckNo" type="button">再想想</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- 2.0.1：微信公众号二维码独立放大弹层。结构与投喂弹层一致（复用 .sponsor-* 样式），
+     只是在末尾追加了 .wechat-* 的尺寸覆盖：公众号图是 1710×624 的横版「微信搜一搜」样式，
+     按原比例放大到约 620px 宽，比投喂二维码更宽。 -->
+<div class="sponsor-mask" id="wechatMask">
+  <div class="sponsor-box wechat-box" id="wechatBox" aria-hidden="true">
+    <div class="sponsor-head">
+      <span>微信公众号 · 老汪巨靠谱</span>
+      <button class="link" id="wechatClose" type="button">关闭</button>
+    </div>
+    <div class="sponsor-stage">
+      <img src="images/wechat-qr.png" alt="微信公众号二维码 · 老汪巨靠谱">
+    </div>
+    <p class="sponsor-tip">微信搜一搜「老汪巨靠谱」即可关注 · 点击二维码外任意处、点「关闭」或按 ESC 收起</p>
   </div>
 </div>
 <!-- 1.1.22 起：提交单弹层。应用只输出结构化证据，永远不改防火墙设置。
@@ -420,6 +597,7 @@
 </div>
 <div id="toast" class="toast"></div>
 
+<script>/*__MAP_JS__*/</script>
 <script>/*__JS__*/</script>
 </body>
 </html>

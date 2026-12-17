@@ -1,22 +1,37 @@
 #!/bin/bash
-# 安装前预检：只做只读检查，不修改系统
+# 安装前预检：只读、宽容。任何环境差异都只告警，绝不阻断安装。
+#
+# 背景（2026-12-09）：旧版在此硬编码 `[ ! -d /vol1 ]` 判定后以非零码退出，而 fnOS 的数据卷号
+# 并不固定（可能是 /vol00 /vol1 /vol2 …，甚至尚未创建存储池），应用真实数据目录由
+# fnOS 通过 TRIM_PKGVAR 注入。旧预检会在 x86 新装机器上直接以非零码退出，AppCenter 只笼统
+# 报「执行脚本失败且原因未知」。这里改为纯信息探测，一律 exit 0；真正的启动与目录
+# 创建由 cmd/install_callback + cmd/main 用 TRIM_PKGVAR 完成。
 set -u
+
 PY=""
 for c in python3 /usr/bin/python3 /usr/local/bin/python3 python; do
     if command -v "$c" >/dev/null 2>&1; then PY=$(command -v "$c"); break; fi
 done
 if [ -z "$PY" ]; then
-    echo "[ipsense] 未找到 python3，无法安装" >&2
-    exit 1
+    echo "[ipsense] 提示：安装阶段未探测到 python3，运行时由 cmd/main 自行探测" >&2
+else
+    V=$("$PY" -c 'import sys;print(sys.version_info[0]*100+sys.version_info[1])' 2>/dev/null)
+    if [ -n "$V" ] && [ "$V" -lt 308 ]; then
+        echo "[ipsense] 提示：python3 低于 3.8（$V），部分功能可能受限，不阻断安装" >&2
+    fi
 fi
-V=$("$PY" -c 'import sys;print(sys.version_info[0]*100+sys.version_info[1])' 2>/dev/null)
-if [ -n "$V" ] && [ "$V" -lt 308 ]; then
-    echo "[ipsense] 需要 Python 3.8+，当前版本过低" >&2
-    exit 1
+
+# 只做信息性探测：优先信任 fnOS 注入的 TRIM_PKGVAR，其次列举任意 /vol* 卷。
+# 探测结果仅写日志，绝不作为安装成败条件。
+HINT=""
+if [ -n "${TRIM_PKGVAR:-}" ]; then
+    HINT="数据目录由 fnOS 指定 (TRIM_PKGVAR=$TRIM_PKGVAR)"
+else
+    for d in /vol1 /vol00 /vol2 /vol3 /vol4; do
+        if [ -d "$d" ]; then HINT="检测到数据卷 $d"; break; fi
+    done
+    if [ -z "$HINT" ]; then HINT="未预置数据卷（由 fnOS 分配 TRIM_PKGVAR）"; fi
 fi
-if [ ! -d /vol1 ]; then
-    echo "[ipsense] 未发现 /vol1 数据卷" >&2
-    exit 1
-fi
-echo "[ipsense] 环境预检通过 (python=$PY)"
+
+echo "[ipsense] 环境预检通过 (python=${PY:-未探测到}; $HINT)"
 exit 0

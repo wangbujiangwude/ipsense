@@ -1,0 +1,147 @@
+/* ============================================================================
+ * ipsense · 地图模块 · 陆地掩膜
+ * ----------------------------------------------------------------------------
+ * 合规红线（用户 2026-12-09 拍板「只取陆地轮廓，不画国界」）：
+ *   数据源 @svg-maps/world 2.0.0（CC-BY-4.0，源自 MapSVG）。该包本身是**国界数据**
+ *   （256 个 path 各自带国名与国家码，且把中国港澳台拆成独立条目、缺南海诸岛）
+ *   → 这里只取「该点 / 该经纬格是否在陆地上」的二值标记，
+ *   彻底丢弃国界 / 省界 / 国名 / 国家码。边界一律以官方地图为准。
+ *   ⛔ 本文件（含注释）不得出现任何国名 / 国家码字面量。
+ *
+ *   署名见 ui/index.html 的 #globeNote / #geoNote 与随包 LAND_DATA_NOTICE.txt。
+ *
+ * 两个掩膜：
+ *   GLOBE_LAND_B64  N=3200 球面 Fibonacci 点阵的陆地标记位串（稀疏点阵）
+ *   GEO_LAND_B64    720x280 规则经纬网格（0.5 度）的陆地掩膜，RLE varint 编码
+ *
+ * 本文件由 build/gen_landmask_module.py 从 app.js 生成，⛔ 不要手改。
+ * ========================================================================== */
+(function (root) {
+  'use strict';
+
+  var NS = root.IPSENSE_MAP = root.IPSENSE_MAP || {};
+
+  /* ---- 3D 地球：N=3200 稀疏 Fibonacci 点阵的陆地标记位串 ---- */
+  var GLOBE_LAND_B64 =
+    'AAJCEhATmYAcCOZi2xf2u7e17/zt7f9vK3v5S8nOZlJ3c5+QnMzm5qc/PTm5zc9ObnNzU5OanNzk5qc3NRmp6c5GRm' +
+        'pzU5OYnITUZiYjFTkpyM9GQnozUxGajJTUZKchNRkpic1OSkpyUxKCnJSUoqIlJSgpKUlMCkpTUVKSkBSUhIYFNSAg' +
+        'oUlICmpAQsKakBBQooQFNSAhYUUICEpQQgoSEBCyooQUJSChBQkIKElAQgoSUBCCgBUVIKABBQAqIEFACooAVECCoB' +
+        'UUAKAFRQAqIUFQigpAUGKCkBQYgKhFBSAqMUFACgxAcAKCkBQQoKAFBCAoEUFCighEUAKChRQIqKBFACooEQFCigRE' +
+        'UCKgBRQIiKBFQgIoEVHAigQEUCKhARQICKBFAgIoERGAigQEUCIhABQIAIAAAgAgAAGACAQgQAAAABAAAIAAAAAgAA' +
+        'EAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==';
+
+  /* ---- 全球分布：720 x 280 规则经纬网格，RLE varint 交替游程 ---- */
+  var GEO_LAND_B64 =
+    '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' +
+        'DQcDcgELEwUGBRoVEQepAQsJRSZuSgIhehoDAwcHBRgYDweoAQsKRSZuSgMfexkPBwcVGQ4IoAEBBAwKRi5uSgIKAx' +
+        'N7GQoDAwcIExoOCJ0BEgMCA0kub1MDFnoZCwIECQYSCAcMDgcCAZkBFAJOKm9pAgF7Fg0CBggFFwEMBxEKmAEUA00m' +
+        'b2h/FA4DCAgDEQIqBwEBlwEVA00mbmaBARQPAwoHAgoDMQWIAQMOFQVMKm9kggETBQEKAwwCBgcGLweFAQQNGARMLm' +
+        '9kggESBgEKAwwDBgYFMAeEAQQDBQUZBEwicGGDARQfAggGBS4JgAEPBhcFTCJxYIQBEh8DBwgDLwmBAQ4HFgRNJnFg' +
+        'hAERGwYLBgUtCYMBAwEICBMFTipyXoUBDxYCBgQMBAgvBooBCAYOAQIGTiZzXYoBCgkQBwINAwkwAosBCAcOCU4mc1' +
+        '2LAQMLFBgBCwQCBQOrAQsGDQlPGnRciwECCRcyqQENBgwKTyZ1W4sBAwICAhoZBA8BBKgBDQcGEE8adlmLASMsAgSo' +
+        'AQ0FBg9SFnZWjgEjMqkBDQEIDFYSelGNASUxqwETDFgSfE2NASkvqwESCVwafEyNAS8OAxitAREFAQFeFn1JjwExCg' +
+        'cWrgERA2EWfkiOATMICxKwARADYR5+BAJBjwE1BhAFBQKxARADYRJ/AwNAjwE4A8wBdQ5/AwNAjwGHAnUagAEDAy8H' +
+        'AgIFjgF2ApEBdBqBAQQBJAcEDAWNAXUFjwF0FoIBAwEjGAWLAXgEjwF0FoMBAwIfGwWJAXkFjQF1GoEBBQMcHAaGAV' +
+        '8CHAWLAXYaggEFAxsdBYUBXwQcBogBdx6DAQUDGh0FhQFgAx0GBgF/eBqFAQQDGR4EhAFhBB0Mf3gehgEDAxkfA4MB' +
+        'YwQeCAIBfXkehgEEAxggAoMBZAMeBwMEenkihwEDBRUnAX1lBB0GBBRpAwN0IogBAwUUJwF9ZgMdBAYVZgUDdBqJAQ' +
+        'MFE6MBaAUoEmUFA3UaigEDBRKjAWgGKRJiBgN1GpMBERwIf2kFKRNgBwN1IpMBERoEAQd8awQqEywBLgsCdh6UARAa' +
+        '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' +
+        'JKEBTzYO2QEufyOjAU81DtkBLYEBIqMBTzUO2AEtgwEgpQFONQ7YASyFAR6mAU41DtgBLIUBHacBTjUO2AErhgEdpw' +
+        'FONQ7XASuIARupAUw2DtgBKokBGaoBTDYO2AEpigEYrAFLNhLYASeNARatARkJKDcS2AEnjAEVrwETEiU3EtcBJ40B' +
+        'FLABEhQjOBLXASaPARKwARIVIjka1wElkQEHBAG1AQkfAwEcOhrXAR0BBpMBA74BByEBAhw6EtYBH4UDAQEZLQMLEt' +
+        'YBH4QDAgIYLgILDtUBIYkDFTACCg7VASGJAxUwBAgO1AEiiQMVMQMIEtQBIYsDEzIEAgIDDtQBII4DDTYIAxLUAR6U' +
+        'AwIDAzcIAwrVARbYAwgFCtQBF9kDBwUK1AEX2wMEBhbTARieAwIEATACBAMHEtMBEgIDnwMILwgIDtMBE6QDBy4GCx' +
+        'LTAQIBEqIDBi4GDA7SARaiAwYtBg0S0gECARGlAwUsBg4K1QEQ1QMIDgrTARLTAwcRCtIBE9IDCBEK0gER0wMIEgrR' +
+        'ARDUAwkSCtEBENUDBxMK0QEP2QMCFQLQBQLQBQLQBQLQBQLQBQLQBQLQBQLQBQLQBQLQBQLQBQLQBQLQBQLQBQLQBQ' +
+        'LQBQLQBQLQBQLQBQLQBQLQBQLQBQLQBQLQBQLQBQLQBQ==';
+
+  NS.GLOBE_LAND_B64 = GLOBE_LAND_B64;
+  NS.GEO_LAND_B64 = GEO_LAND_B64;
+
+  /** 解出 3D 地球的陆地标记数组（长度 N，下标与 Fibonacci 点阵一致） */
+  NS.globeLandFlags = function (n) {
+    var out = new Uint8Array(n), i, bin, ok = false;
+    try { bin = atob(GLOBE_LAND_B64); ok = bin.length * 8 >= n; } catch (e) { ok = false; }
+    if (!ok) return null;   // 掩膜缺失 → 调用方退化为均匀点阵
+    for (i = 0; i < n; i++) {
+      out[i] = (bin.charCodeAt(i >> 3) >> (7 - (i & 7))) & 1;
+    }
+    return out;
+  };
+
+  /**
+   * 解出 geo 图层的陆地网格。
+   * 编码：每行「(段数 << 1 | 起始值)」varint + 各段长度 varint（陆海交替）。
+   * 解码失败返回 null → 调用方退化为「只有底色、不画陆地」。
+   */
+  NS.GEO_LAND = { nlon: 720, nlat: 280, step: 0.5, latTop: 80, latBot: -60, grid: null };
+  (function () {
+    try {
+      var bin = atob(GEO_LAND_B64), p = 0, grid = [], i, j, k, head, n, v, row, x, len;
+      function vi() {
+        var r = 0, s = 0, b;
+        do { b = bin.charCodeAt(p++) & 0xFF; r |= (b & 0x7F) << s; s += 7; } while (b & 0x80);
+        return r;
+      }
+      for (j = 0; j < NS.GEO_LAND.nlat; j++) {
+        head = vi(); n = head >> 1; v = head & 1;
+        row = new Uint8Array(NS.GEO_LAND.nlon); x = 0;
+        for (k = 0; k < n; k++) {
+          len = vi();
+          if (v) { for (i = 0; i < len && x < NS.GEO_LAND.nlon; i++) row[x++] = 1; }
+          else { x += len; }
+          v ^= 1;
+        }
+        grid.push(row);
+      }
+      NS.GEO_LAND.grid = grid;
+    } catch (e) { NS.GEO_LAND.grid = null; }
+  })();
+
+})(window);

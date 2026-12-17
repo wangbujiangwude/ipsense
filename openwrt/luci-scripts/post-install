@@ -1,6 +1,6 @@
 #!/bin/sh
-# 菜单包只释放静态文件；这里重建 LuCI 合并菜单树并重载 ACL，
-# 让「服务 → IP 动态感知」在安装后即可出现（不启服务、不改配置、不碰防火墙）。
+# 兼容包：只释放静态文件；这里重建 LuCI 合并菜单树并重载 ACL，
+# 让「服务 → IP 动态感知（旧入口）」在安装后即可出现（不启服务、不改配置、不碰防火墙）。
 [ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
 
 # LuCI 会缓存合并后的菜单树，缓存不删不会重建
@@ -10,9 +10,9 @@ rm -f /tmp/luci-indexcache.*.json 2>/dev/null
 [ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd reload >/dev/null 2>&1
 
 echo ""
-echo "  IP 动态感知 · LuCI 菜单已安装"
-echo "  请退出并重新登录 LuCI → 服务 → IP 动态感知"
-echo "  也可直接打开  http://<路由器IP>:8097/  完整版"
-echo "               http://<路由器IP>:8099/  轻量版"
+echo "  IP 动态感知 · 兼容入口已安装"
+echo "  注意：主包 ipsense-owrt-full 已自带「服务 → IP 动态感知」服务控制页"
+echo "        （运行状态 / 启动 / 停止 / 重启 / 开机自启），本包仅供旧安装兼容。"
+echo "  完整版  http://<路由器IP>:8097/    轻量版  http://<路由器IP>:8099/"
 echo ""
 exit 0

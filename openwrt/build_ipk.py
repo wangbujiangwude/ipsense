@@ -30,16 +30,17 @@ DIST = OW / "dist"
 BUILD = ROOT / "build"
 
 NAME = "ipsense-owrt"
-VERSION = "0.2.0-r1"
+VERSION = "0.3.0-r1"
 ARCH = "aarch64_generic"
 OUT = DIST / ("%s_%s_%s.ipk" % (NAME, VERSION, ARCH))
 
 BIN_SRC = OW / "ipsense-owrt" / "target" / "aarch64-unknown-linux-musl" / "release" / "ipsense-owrt"
 XDB_SRC = ROOT / "src" / "app" / "server" / "data" / "ip2region_v4.xdb"
 ROOTFS = OW / "rootfs"
+LITE_LUCI = OW / "lite-luci"
 
 CONTROL = """Package: ipsense-owrt
-Version: 0.2.0-r1
+Version: 0.3.0-r1
 Depends: libc
 Section: net
 Architecture: aarch64_generic
@@ -56,12 +57,17 @@ POSTINST = """#!/bin/sh
 # observe-only service: enable + start, never touches firewall
 /etc/init.d/ipsense enable 2>/dev/null || true
 /etc/init.d/ipsense start 2>/dev/null || true
+# LuCI 入口随轻量包安装：清菜单缓存 + 重载 rpcd
+rm -f /tmp/luci-indexcache.*.json 2>/dev/null
+[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd reload >/dev/null 2>&1
 exit 0
 """
 
 PRERM = """#!/bin/sh
 /etc/init.d/ipsense stop 2>/dev/null || true
 /etc/init.d/ipsense disable 2>/dev/null || true
+rm -f /tmp/luci-indexcache.*.json 2>/dev/null
+[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd reload >/dev/null 2>&1
 exit 0
 """
 
@@ -100,15 +106,7 @@ def main():
     if missing:
         raise SystemExit("missing inputs: %s" % missing)
 
-    data_entries = [
-        ("./", None, 0o755),
-        ("./usr/", None, 0o755),
-        ("./usr/bin/", None, 0o755),
-        ("./usr/share/", None, 0o755),
-        ("./usr/share/ipsense/", None, 0o755),
-        ("./etc/", None, 0o755),
-        ("./etc/config/", None, 0o755),
-        ("./etc/init.d/", None, 0o755),
+    data_files = [
         ("./usr/bin/ipsense-owrt", BIN_SRC.read_bytes(), 0o755),
         ("./usr/share/ipsense/ip2region_v4.xdb", XDB_SRC.read_bytes(), 0o644),
     ]
@@ -119,7 +117,24 @@ def main():
             if rel.startswith("./lib/apk/"):
                 continue
             mode = 0o755 if rel.endswith("etc/init.d/ipsense") else 0o644
-            data_entries.append((rel, p.read_bytes(), mode))
+            data_files.append((rel, p.read_bytes(), mode))
+    # 轻量包自带 LuCI 菜单 / ACL / 服务控制页（管 ipsense，与完整包零路径冲突）
+    if LITE_LUCI.is_dir():
+        for p in sorted(LITE_LUCI.rglob("*")):
+            if p.is_file():
+                rel = "./" + p.relative_to(LITE_LUCI).as_posix()
+                data_files.append((rel, p.read_bytes(), 0o644))
+
+    # 目录条目：opkg 的 tar 解压器不会自动创建父目录，按文件路径补齐所有父目录
+    dirs = {"./"}
+    for rel, _, _ in data_files:
+        d = rel.rsplit("/", 1)[0] + "/"
+        while d not in dirs and d != "./":
+            dirs.add(d)
+            d = d.rsplit("/", 2)[0] + "/" if d.count("/") > 1 else "./"
+    data_entries = [(d, None, 0o755) for d in sorted(dirs, key=lambda x: (x.count("/"), x))
+                    if d != "./"] + [("./", None, 0o755)]
+    data_entries += sorted(data_files, key=lambda x: x[0])
 
     control_entries = [
         ("./", None, 0o755),

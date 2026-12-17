@@ -1,0 +1,13 @@
+{
+  "admin/services/ipsense-full": {
+    "title": "IP 动态感知（完整版）",
+    "order": 90,
+    "action": {
+      "type": "view",
+      "path": "ipsense/service"
+    },
+    "depends": {
+      "acl": [ "ipsense-owrt-full" ]
+    }
+  }
+}

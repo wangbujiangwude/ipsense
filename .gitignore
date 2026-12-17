@@ -36,3 +36,11 @@ openwrt/ipsense-owrt/target/
 *.rsa.priv
 *.apk
 *.ipk
+
+# 运行时 / 本地工作区产物
+netmon.db
+.workbuddy/
+site-admin/
+site/.stats_state.json
+release/_pre_*/
+release/ipsense_1.*_*.fpk

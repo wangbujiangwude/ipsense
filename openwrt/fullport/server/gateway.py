@@ -19,7 +19,7 @@ import urllib.parse
 import traceback
 
 APP_NAME = "ipsense"
-VERSION = "2.0.0"
+VERSION = "2.0.2"
 PREFIX = "/app/" + APP_NAME
 APP_DEST = os.environ.get("TRIM_APPDEST", "/var/apps/%s/target" % APP_NAME)
 VAR_DIR = os.environ.get("TRIM_PKGVAR") or "/vol1/@appdata/%s" % APP_NAME
@@ -30,6 +30,13 @@ CFG_PATH = os.path.join(VAR_DIR, "config.json")
 LOG_PATH = os.path.join(VAR_DIR, "%s.log" % APP_NAME)
 UI_DIR = os.path.join(APP_DEST, "ui")
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+
+# 地图模块的内联顺序（ui/map/ 下）。顺序即依赖顺序：
+# core 定命名空间与工具 → proj 投影与弧线几何 → landmask 陆地掩膜
+# → engine 底图引擎 → energy 动效层 / bubbles 气泡图 / globe 地球。
+# 与主包 src/app/server/gateway.py 保持一致（openwrt/sync_ui_from_main.py 会整目录复制 map/）。
+MAP_FILES = ["core.js", "proj.js", "landmask.js", "engine.js",
+             "energy.js", "bubbles.js"]
 # 阶段 3.2：OpenWrt 版直连 TCP（并存新端口），不依赖 fnOS nginx 的 AF_UNIX 转发。
 # IPSENSE_TCP=host:port；留空则保持主包原 AF_UNIX 行为，主包零回归。
 TCP_ENDPOINT = os.environ.get("IPSENSE_TCP", "").strip()
@@ -63,6 +70,9 @@ from rtlog import RuntimeLog, build_export as build_runtime_export  # noqa: E402
 # 2.0.0 B3：预警通知统一适配层 + 检测引擎（严格纯外发，独立存储）
 from notify import public_channels, PAYLOAD_VERSION                  # noqa: E402
 from notifier import Notifier                                         # noqa: E402
+# 连接与流量观测（只读）：conntrack + 套接字表 + 进程 / 容器归属 + 用量落库。
+# 红线：只观测，不封禁、不改防火墙、不自动处置；容器名只读 config.v2.json。
+from netmon import NetMon                                            # noqa: E402
 from summary import (                                             # noqa: E402
     SummaryWriter, build_summary, write_summary, validate_dir,
     path_allowed, LATEST_NAME,
@@ -160,6 +170,10 @@ class App(object):
         # 1.1.9：汇总日志后台生成线程。间隔 / 目录 / 开关都从配置实时读取，
         # 改设置无需重启；线程 30 秒后才首次检查，不占启动关键路径。
         self.summary = SummaryWriter(self)
+        # 连接与流量观测：只读采集 + 独立 netmon.db，不动 events.db。
+        # 首次采样只建基线，第二次才有速率，因此启动后立刻起线程。
+        self.netmon = NetMon(VAR_DIR, geo=self.geo, store=self.store, log=log,
+                             keep_days=int(self.settings.get("keep_days", 30) or 30))
 
     def sources_safe(self):
         """采集器尚未启动时给 /api/status、/api/sources 一个同形状的安全返回值。
@@ -230,6 +244,11 @@ class App(object):
                 self.notifier.start()
             except Exception:
                 log("notifier start error: %s" % traceback.format_exc())
+            # 连接与流量观测线程：只读 /proc，失败只记日志，不影响主服务。
+            try:
+                self.netmon.start()
+            except Exception:
+                log("netmon start error: %s" % traceback.format_exc())
         threading.Thread(target=run, name="ipsense-boot", daemon=True).start()
 
     def start_collector(self, backfill=True):
@@ -296,6 +315,10 @@ class App(object):
             pass
         try:
             self.notifier.stop()
+        except Exception:
+            pass
+        try:
+            self.netmon.close()
         except Exception:
             pass
         self.store.close()
@@ -452,6 +475,7 @@ def api(app, method, path, query, body):
                     patch["home_source"] = "manual"
                 changed = app.settings.update(patch)
                 app.store.keep_days = int(app.settings.get("keep_days", 30) or 30)
+                app.netmon.keep_days = app.store.keep_days
                 app.reload_collector()
                 # 1.1.9：保存位置 / 开关 / 间隔一变，立即后台生成一份，
                 # 用户不用等下一个周期就能把最新日志交给 AI。
@@ -634,6 +658,27 @@ def api(app, method, path, query, body):
     if path == "/api/notify/dispatch" and method == "POST":
         # 手动触发一次检测 + 发送；只发消息，不触发任何处置。
         return 200, {"ok": True, "data": app.notifier.dispatch_now()}
+    # ---------------- 连接与流量观测（只读） ----------------
+    # 四个接口全部只读：/api/net/status、/api/net/procs、/api/net/conns、
+    # /api/net/usage。⛔ 不提供任何封禁 / 处置入口，也不返回封禁计数。
+    # 读不到 conntrack（非 root 等）时返回降级说明而不是 500。
+    if path == "/api/net/status":
+        return 200, {"ok": True, "data": app.netmon.status()}
+    if path == "/api/net/procs":
+        return 200, {"ok": True, "data": app.netmon.procs(
+            int(p.get("limit", 50) or 50))}
+    if path == "/api/net/conns":
+        tab = p.get("tab", "all")
+        if tab not in ("all", "active", "suspect", "threat"):
+            tab = "all"
+        return 200, {"ok": True, "data": app.netmon.conns(
+            tab, int(p.get("limit", 400) or 400))}
+    if path == "/api/net/usage":
+        rng2 = p.get("rng") or "24h"
+        if rng2 not in ("1h", "6h", "24h", "today", "7d", "30d"):
+            rng2 = "24h"
+        return 200, {"ok": True, "data": app.netmon.usage(
+            rng2, int(p.get("limit", 12) or 12))}
     if path == "/api/summary/download":
         rng = p.get("rng") or app.settings.get("summary_range", "24h")
         return 200, build_summary(app, rng).encode("utf-8"), "text/markdown; charset=utf-8"
@@ -731,13 +776,21 @@ def api(app, method, path, query, body):
 
 
 def render_index():
-    """首页把 CSS/JS 内联下发：iframe 的票据只存在于页面 URL 的查询串里，
-    单独的静态资源请求不带票据，容易被网关判为 invalid token。"""
+    """首页把 CSS/JS 内联下发：OpenWrt 版是独立 TCP 顶层页面，没有 fnOS 网关的
+    票据校验问题，但内联能减少首次加载的往返数，行为与主包保持一致。
+
+    地图模块（ui/map/*.js）按 MAP_FILES 顺序内联在 app.js 之前：
+    它们挂在 window.IPSENSE_MAP 上，app.js 只消费其公开 API。
+    不用 ES Module 是因为整页是 inline 脚本，import 在这里不可用。
+    """
     def rd(name):
         with open(os.path.join(UI_DIR, name), "r", encoding="utf-8") as f:
             return f.read()
+    map_js = "\n".join(rd(os.path.join("map", n)) for n in MAP_FILES)
     html = rd("index.html")
-    return html.replace("/*__CSS__*/", rd("style.css")).replace("/*__JS__*/", rd("app.js")).encode("utf-8")
+    return (html.replace("/*__CSS__*/", rd("style.css"))
+                .replace("/*__MAP_JS__*/", map_js)
+                .replace("/*__JS__*/", rd("app.js")).encode("utf-8"))
 
 
 def static_file(rel):

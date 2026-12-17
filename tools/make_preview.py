@@ -336,10 +336,10 @@ window.addEventListener('error',function(e){
   var diagText='IP 动态感知（ipsense）· 运行日志诊断包（离线预览）\n' +
     '生成时间：2026-11-19 00:00:00\n' +
     '说明：本文件已自动脱敏。地图 KEY / 令牌 / 口令已抹除；来访 IP 只保留前两段。\n\n' +
-    '1. 环境与应用状态\n  版本：2.0.0 · 运行中 · 数据源 3 路\n\n' +
+    '1. 环境与应用状态\n  版本：2.0.2 · 运行中 · 数据源 3 路\n\n' +
     '2. 主运行日志（尾部）\n  2026-11-19 00:00:01 INFO collector 已启动\n\n' +
     '3. 数据源状态\n  本机 SSH 已读取 · 本机 Web 已读取 · 路由器 syslog 文件不存在\n\n' +
-    '6.1 前端运行时报错（2.0.0，最近 100 条）\n' +
+    '6.1 前端运行时报错（2.0.2，最近 100 条）\n' +
     '  001 底图未显示：高德 SDK 未就绪 · map_sdk · KEY 无效\n';
   // 1.1.30：运行时报错离线样本。预览页不连后端，POST 上报与查询都在这里闭环，
   // 验收脚本可真实触发一个 JS 异常，再看它是否被采集并进入导出文本。
@@ -347,14 +347,14 @@ window.addEventListener('error',function(e){
     {ts:now-120,kind:'map_sdk',level:'error',
      msg:'底图未显示：高德 SDK 未就绪：KEY 无效、未绑定 Web 端 (JS API)',
      src:'webapi.amap.com',provider:'amap',host:'webapi.amap.com',
-     mapState:'error',pill:'运行中 · 3 路数据源',ver:'2.0.0',count:1,stack:''},
+     mapState:'error',pill:'运行中 · 3 路数据源',ver:'2.0.2',count:1,stack:''},
     {ts:now-60,kind:'resource',level:'error',
      msg:'资源加载失败：https://webapi.amap.com/maps?<参数名:v,callback>',
      src:'https://webapi.amap.com/maps?<参数名:v,callback>',
      tag:'script',count:1,stack:''}
   ];
   var rtExportText='IP 动态感知（ipsense）· 运行时报错导出（离线预览）\n' +
-    '生成时间：2026-11-19 00:00:00\n应用版本：2.0.0\n' +
+    '生成时间：2026-11-19 00:00:00\n应用版本：2.0.2\n' +
     '[1] 概览\n  落盘记录总数 2 条\n\n' +
     '[2] 地图 SDK 专项（用户最常反馈的「底图没加载」）\n' +
     '  01 高德 SDK 未就绪：KEY 无效、未绑定 Web 端 (JS API)\n\n' +
@@ -410,6 +410,21 @@ window.addEventListener('error',function(e){
   });
   // 放在最前面（最新在前），截图第一屏就能看到「9 个请求合并为一行」
   rows=burstRows.concat(rows);
+  // 2.0.0：复现用户截图 —— 飞牛 Web 界面被局域网设备持续轮询，跨秒的同类
+  // 请求除时间外完全一致（1.1.20 只合并同秒，所以这一段会刷屏）。用于验收
+  // 「折叠同类」把它们收成一行表头 + 点展开才铺开。
+  var pollRows=[];
+  for(var pi=0; pi<6; pi++){
+    pollRows.push({id:9200+pi,ts:now-40-pi*2,source:'local_web',ip:'192.168.3.51',
+      country:'',province:'',city:'',district:'',scope:'lan',port:5666,
+      port_src:'referer',service:'fnOS Web',
+      action:'正常访问 · GET 200',verdict:'normal',
+      path:'/vm/api/v1/domain/status?names=1a8ybw1k',lat:null,lng:null,isp:'',
+      proto:'http',scheme_conf:'high',method:'GET',status:200,
+      referer:'http://192.168.3.5:5666/vm/virtual',ua:'Mozilla/5.0',
+      sess_id:'poll',layer:'web'});
+  }
+  rows=pollRows.concat(rows);
   // 2.0.0 B5：lucky 两个新来源的占位样例行（仅用于离线展示来源筛选，
   // 不是真实 lucky 日志格式；真机格式待后台日志中心样例校准）。
   rows=[
@@ -488,6 +503,120 @@ window.addEventListener('error',function(e){
       {ts:now-30,ip:'45.155.205.113',proto:'web',verdict:'scan',action:'扫描探测 · GET 404 /.env',path:'/.env',port:0,status:404,method:'GET',referer:'-'},
       {ts:now-95,ip:'192.168.3.38',proto:'web',verdict:'normal',action:'正常访问 · GET 200 /',path:'/app/ipsense/',port:0,status:200,method:'GET',referer:'-'}
     ]};
+  // 2026-12-11：连接与流量观测离线样本（与 netmon.py 的返回结构同源）。
+  // 红线：样本里同样 ⛔ 不含任何封禁计数 / 处置字段，只观测。
+  var netCap={conntrack:true,sockets:true,procs:true,root:true,reason:'',
+    conntrack_path:'/proc/net/nf_conntrack',docker_root:'/vol1/docker',euid:0};
+  var netProcsRows=[
+    {name:'nginx',kind:'process',pid:4432,comm:'nginx',container:'',image:'',
+     conns:8,up_rate:1153433.6,down_rate:3842048.0,up:96468992,down:301989888,
+     rate:4995481.6,idle:false,share:0.6132},
+    {name:'qbittorrent',kind:'container',pid:8123,comm:'qbittorrent-nox',
+     container:'qbittorrent',image:'linuxserver/qbittorrent:latest',
+     conns:46,up_rate:1572864.0,down_rate:943718.4,up:738197504,down:402653184,
+     rate:2516582.4,idle:false,share:0.3088},
+    {name:'ipsense',kind:'process',pid:2419084,comm:'python3',container:'',image:'',
+     conns:3,up_rate:18432.0,down_rate:49152.0,up:1572864,down:4194304,
+     rate:67584.0,idle:false,share:0.0083},
+    {name:'sshd',kind:'process',pid:1187,comm:'sshd',container:'',image:'',
+     conns:2,up_rate:0.0,down_rate:0.0,up:24576,down:81920,
+     rate:0.0,idle:true,share:0.0},
+    {name:'未知进程',kind:'unknown',pid:0,comm:'',container:'',image:'',
+     conns:5,up_rate:0.0,down_rate:0.0,up:0,down:0,
+     rate:0.0,idle:true,share:0.0}
+  ];
+  var netTotalRate=netProcsRows.reduce(function(a,p){return a+p.rate;},0);
+  function netRow(o){
+    var r={proto:o.proto||'tcp',dir:o.dir||'out',basis:'conntrack',
+      lip:o.lip||'192.168.3.5',lport:o.lport||443,
+      rip:o.rip,rport:o.rport,state:o.state||'ESTABLISHED',
+      conns:o.conns||1,up:o.up||0,down:o.down||0,du:o.du||0,dd:o.dd||0,
+      up_rate:o.up_rate||0,down_rate:o.down_rate||0,
+      proc:o.proc||'nginx',pid:o.pid||0,kind:o.kind||'process',
+      comm:o.comm||'',container:o.container||'',image:o.image||'',
+      verdict:o.verdict||'',scope:o.scope||'',geo:o.geo||''};
+    r.rate=r.up_rate+r.down_rate;
+    r.active=r.rate>0;
+    r.category=(r.rport===80||r.rport===443||r.rport===8080||r.rport===8443||
+                r.lport===80||r.lport===443||r.lport===8080||r.lport===8443)
+                ?'Web':'其他';
+    r.laddr=r.lip+':'+r.lport;
+    r.raddr=r.rip+':'+r.rport;
+    return r;
+  }
+  var netConnRows=[
+    netRow({dir:'in',rip:'45.155.205.113',rport:51234,lport:443,conns:8,
+      up_rate:1153433.6,down_rate:3842048.0,up:96468992,down:301989888,
+      proc:'nginx',pid:4432,comm:'nginx',verdict:'scan',scope:'overseas',
+      geo:'荷兰 · South Holland'}),
+    netRow({dir:'out',rip:'91.240.118.1',rport:22,lport:49812,conns:2,
+      up_rate:0,down_rate:0,up:24576,down:81920,state:'TIME_WAIT',
+      proc:'sshd',pid:1187,comm:'sshd',verdict:'attack',scope:'overseas',
+      geo:'俄罗斯 · Moscow'}),
+    netRow({dir:'out',rip:'172.18.0.2',rport:6881,lport:52140,conns:46,
+      up_rate:1572864.0,down_rate:943718.4,up:738197504,down:402653184,
+      proc:'qbittorrent',pid:8123,kind:'container',comm:'qbittorrent-nox',
+      container:'qbittorrent',image:'linuxserver/qbittorrent:latest',
+      scope:'private',geo:'局域网'}),
+    netRow({dir:'out',rip:'220.205.66.123',rport:443,lport:54322,conns:3,
+      up_rate:18432.0,down_rate:49152.0,up:1572864,down:4194304,
+      proc:'ipsense',pid:2419084,comm:'python3',scope:'cn',
+      geo:'中国 · 安徽省'}),
+    netRow({dir:'out',rip:'8.8.8.8',rport:53,lport:60311,conns:1,proto:'udp',
+      up_rate:0,down_rate:0,up:4096,down:8192,state:'CLOSE',
+      proc:'未知进程',pid:0,kind:'unknown',scope:'overseas',geo:'美国'}),
+    netRow({dir:'lan',rip:'192.168.3.38',rport:5666,lport:5666,conns:4,
+      up_rate:0,down_rate:0,up:131072,down:524288,
+      proc:'nginx',pid:4432,comm:'nginx',scope:'private',geo:'局域网'})
+  ];
+  var netCounts={all:netConnRows.length,
+    active:netConnRows.filter(function(r){return r.active;}).length,
+    suspect:netConnRows.filter(function(r){return r.verdict==='scan';}).length,
+    threat:netConnRows.filter(function(r){return r.verdict==='attack';}).length,
+    conns:netConnRows.reduce(function(a,r){return a+r.conns;},0)};
+  var netStatus={ready:true,ts:now,interval:2,cap:netCap,counts:netCounts,
+    total_rate:netTotalRate,
+    total_up_rate:netProcsRows.reduce(function(a,p){return a+p.up_rate;},0),
+    total_down_rate:netProcsRows.reduce(function(a,p){return a+p.down_rate;},0),
+    ifaces:[{name:'eth0',ip:'192.168.3.5'},{name:'docker0',ip:'172.17.0.1'},
+            {name:'br-8f2a1c',ip:'172.18.0.1'}],
+    procs:netProcsRows.length,errors:0,last_error:'',
+    verdict_window_days:7,keep_days:30,bucket:300};
+  function netConns(tab){
+    var rows=netConnRows;
+    if(tab==='active') rows=rows.filter(function(r){return r.active;});
+    else if(tab==='suspect') rows=rows.filter(function(r){return r.verdict==='scan';});
+    else if(tab==='threat') rows=rows.filter(function(r){return r.verdict==='attack';});
+    return {ok:true,data:{ts:now,tab:tab,counts:netCounts,total:rows.length,
+      rows:rows,cap:netCap}};
+  }
+  function netUsage(rng){
+    var sec={ '1h':3600, '6h':21600, '24h':86400, '7d':604800 }[rng]||86400;
+    var bucket=({ '1h':300, '6h':300, '24h':3600, '7d':21600 })[rng]||3600;
+    var n=Math.max(1,Math.round(sec/bucket)),pts=[],tu=0,td=0;
+    var b0=Math.floor((now-sec)/bucket)*bucket;
+    for(var i=0;i<n;i++){
+      var w=0.35+0.65*Math.abs(Math.sin(i*0.63+0.4));
+      var dn=Math.round(1181116006*w*(bucket/3600)/n*24/24);
+      var up=Math.round(838860800*w*(bucket/3600)/n);
+      pts.push({t:b0+i*bucket,up:up,down:dn});tu+=up;td+=dn;
+    }
+    var procs=[
+      {name:'nginx',kind:'process',up:412316860,down:612032839,all:1024349699,
+       conns:8,share:0},
+      {name:'qbittorrent',kind:'container',up:398458880,down:201326592,
+       all:599785472,conns:46,share:0},
+      {name:'ipsense',kind:'process',up:15728640,down:5242880,all:20971520,
+       conns:3,share:0},
+      {name:'sshd',kind:'process',up:11796480,down:622592,all:12419072,
+       conns:2,share:0}
+    ];
+    var sum=procs.reduce(function(a,p){return a+p.all;},0)||1;
+    procs.forEach(function(p){p.share=Math.round(p.all/sum*10000)/10000;});
+    return {ok:true,data:{range:rng,bucket:bucket,start:now-sec,end:now,
+      points:pts,total:{up:tu,down:td,all:tu+td},procs:procs,
+      available:true,reason:''}};
+  }
   window.addEventListener('load',function(){
     setTimeout(function(){
       if(location.hash==='#settings') document.getElementById('btnSettings').click();
@@ -498,6 +627,20 @@ window.addEventListener('error',function(e){
         var bar=document.querySelector('.rank-row[data-region]'); if(bar) bar.click();
       }
       if(location.hash==='#detail'){ var tr=document.querySelector('tr[data-ip]'); if(tr) tr.click(); }
+      // 2.0.0：「折叠同类」验收入口 —— records 视图下展开第一组折叠行
+      if(location.hash==='#fold-open'){
+        var mb=document.querySelector('button.main-tab[data-view="records"]'); if(mb) mb.click();
+        setTimeout(function(){
+          var fb=document.querySelector('.fold-btn'); if(fb) fb.click();
+        },600);
+      }
+      if(location.hash==='#fold-off'){
+        var mb2=document.querySelector('button.main-tab[data-view="records"]'); if(mb2) mb2.click();
+        setTimeout(function(){
+          var cb=document.getElementById('fFold');
+          if(cb){ cb.checked=false; cb.onchange.call(cb); }
+        },600);
+      }
       // 1.1.30：三图合一的模式验收入口，直接点右上角的模式按钮出图
       if(location.hash==='#map-cn' || location.hash==='#map-geo' || location.hash==='#map-world'){
         var mm=location.hash.slice(5);
@@ -550,6 +693,24 @@ window.addEventListener('error',function(e){
       if(location.hash==='#card-wheel'){
         var mw=document.querySelector('.mini-row[data-dim]'); if(mw) mw.click();
       }
+      // 2026-12-11：连接与流量观测（第 5 个主 tab）验收入口。
+      // #net 默认停在「活跃服务」，#net-<tab> 切到对应子 tab，#net-usage 展开进程明细。
+      if(location.hash==='#net' || location.hash.indexOf('#net-')===0){
+        var nb=document.querySelector('#mainTabs button[data-view="net"]');
+        if(nb) nb.click();
+        var sub=location.hash.slice(5);
+        if(sub && sub!=='usage'){
+          setTimeout(function(){
+            var sb=document.querySelector('#netTabs button[data-tab="'+sub+'"]');
+            if(sb) sb.click();
+          },700);
+        }
+        if(sub==='usage'){
+          setTimeout(function(){
+            var pb=document.getElementById('netUsageProcBtn'); if(pb) pb.click();
+          },900);
+        }
+      }
     },1600);
   });
   window.fetch=function(u,opt){
@@ -560,6 +721,18 @@ window.addEventListener('error',function(e){
       return Promise.reject(new Error('模拟瞬时网络中断'));
     }
     var d={ok:true};
+    // 2026-12-11：连接与流量观测四个只读接口（离线样本，⛔ 无任何处置入口）
+    if(u.indexOf('api/net/status')>=0) d={ok:true,data:netStatus};
+    else if(u.indexOf('api/net/procs')>=0)
+      d={ok:true,data:{ts:now,total_rate:netTotalRate,rows:netProcsRows}};
+    else if(u.indexOf('api/net/conns')>=0){
+      var nt=(/[?&]tab=([^&]+)/.exec(u)||[])[1]||'all';
+      d=netConns(nt);
+    }
+    else if(u.indexOf('api/net/usage')>=0){
+      var nr=(/[?&]rng=([^&]+)/.exec(u)||[])[1]||'24h';
+      d=netUsage(nr);
+    }
     // 1.1.9：软件汇总日志接口
     if(u.indexOf('api/summary/status')>=0) d={ok:true,data:summaryStatus};
     else if(u.indexOf('api/summary/preview')>=0) d={ok:true,data:{text:summaryText,
@@ -689,7 +862,7 @@ window.addEventListener('error',function(e){
       }
       d={ok:true,data:ordersSnap()};
     }
-    else if(u.indexOf('api/health')>=0) d={ok:true,version:'2.0.0'};
+    else if(u.indexOf('api/health')>=0) d={ok:true,version:'2.0.2'};
     // 1.1.15：脱敏诊断包与区级手工补充
     else if(u.indexOf('api/diag/export')>=0) d=diagText;
     // 1.1.30：运行时报错上报 / 查询 / 导出（export 必须排在 errors 之前）
@@ -764,6 +937,10 @@ def main():
     def rd(name):
         with open(os.path.join(UI, name), "r", encoding="utf-8") as f:
             return f.read()
+    # 地图模块按网关同一份顺序内联（与 gateway.py 的 MAP_FILES 保持一致）
+    map_files = ["core.js", "proj.js", "landmask.js", "engine.js",
+                 "energy.js", "bubbles.js"]
+    map_js = "\n".join(rd(os.path.join("map", n)) for n in map_files)
     html = rd("index.html")
     # 1.1.30：单文件预览页把投喂二维码内联成 data URI，否则 file:// 下
     # images/sponsor.png 相对路径失效，关于弹窗截图会显示破图占位。
@@ -772,7 +949,14 @@ def main():
         with open(sponsor, "rb") as f:
             b64 = base64.b64encode(f.read()).decode("ascii")
         html = html.replace("images/sponsor.png", "data:image/png;base64," + b64)
+    # 2.0.1：公众号二维码同理内联，否则 file:// 下关于页截图是破图占位。
+    wechat = os.path.join(UI, "images", "wechat-qr.png")
+    if os.path.isfile(wechat):
+        with open(wechat, "rb") as f:
+            wb64 = base64.b64encode(f.read()).decode("ascii")
+        html = html.replace("images/wechat-qr.png", "data:image/png;base64," + wb64)
     html = html.replace("/*__CSS__*/", rd("style.css"))
+    html = html.replace("/*__MAP_JS__*/", map_js)
     mock = MOCK.replace("/*__NOTIFY_MOCK__*/", NOTIFY_MOCK_JS)
     html = html.replace("<script>/*__JS__*/</script>", mock + "<script>" + rd("app.js") + "</script>")
     os.makedirs(os.path.dirname(OUT), exist_ok=True)

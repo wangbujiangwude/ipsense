@@ -414,6 +414,69 @@ footer{border-top:1px solid var(--line);background:var(--surface);padding:52px 0
   .sp-list li{flex-wrap:wrap;gap:8px}
   .sp-list .dt{margin-left:0;width:100%}
 }
+
+/* ============ 实机运行（2026-12-12 追加，末尾纯追加，不改历史规则） ============ */
+.shot-real{background:#0b1220;line-height:0;overflow:hidden}
+.shot-real img{display:block;width:100%;height:auto}
+.shot-foot .live-tag{color:var(--accent)}
+
+/* ---------- live section ---------- */
+.live-main{margin:0}
+.live-frame{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 26px 64px rgba(20,20,25,.11)}
+.live-bar{height:44px;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid var(--line);font-size:11px;color:var(--quiet)}
+.live-bar .dots{display:flex;gap:7px;flex-shrink:0}
+.live-bar .dots i{width:10px;height:10px;border-radius:50%;background:#d8d8d3}
+.live-bar .dots i:nth-child(1){background:#ff5f57}
+.live-bar .dots i:nth-child(2){background:#febc2e}
+.live-bar .dots i:nth-child(3){background:#28c840}
+.live-bar .ttl{font-weight:600;color:var(--ink);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.live-bar .badge{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--accent);border:1px solid rgba(237,90,26,.3);background:rgba(237,90,26,.06);border-radius:4px;padding:3px 8px;flex-shrink:0}
+.live-bar .badge:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.live-frame picture{display:block;background:#0b1220;line-height:0}
+.live-frame img{display:block;width:100%;height:auto}
+.live-main figcaption,.live-card figcaption{margin-top:14px;font-size:12.5px;color:var(--quiet);line-height:1.8;display:flex;gap:10px;align-items:baseline}
+.live-main figcaption b,.live-card figcaption b{font-family:var(--mono);font-size:10.5px;color:var(--accent);letter-spacing:.08em;flex-shrink:0;font-weight:600}
+.live-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin-top:56px}
+.live-card{margin:0}
+.live-card .live-bar{height:38px;padding:0 12px;gap:9px}
+.live-card .live-bar .ttl{font-size:11.5px}
+.live-card .live-bar .badge{font-size:9px;padding:2px 6px}
+.live-shots{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin-top:56px}
+.live-shot{margin:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+.live-shot img{display:block;width:100%;height:auto;background:#0b1220}
+.live-shot figcaption{padding:12px 14px 14px;font-size:12px;color:var(--quiet);line-height:1.7}
+.live-shot figcaption b{display:block;font-size:12.5px;color:var(--ink);font-weight:700;margin-bottom:4px}
+.live-shot figcaption i{font-family:var(--mono);font-style:normal;font-size:10px;color:var(--accent);margin-right:7px;letter-spacing:.08em}
+.live-note{margin-top:34px;padding:14px 18px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;background:#fbfbf9;font-size:12.5px;color:var(--quiet);line-height:1.9}
+.live-note b{color:var(--ink)}
+.live-note code{font-family:var(--mono);font-size:.92em;background:#f0f0ed;padding:1px 5px;border-radius:3px}
+
+/* ---------- ui 实机切换 ---------- */
+.ui-real{background:#0b1220;line-height:0;position:relative}
+.ui-real img{display:none;width:100%;height:auto}
+.ui-real img.on{display:block}
+.ui-tabs button{font-family:inherit;border:none;background:transparent;cursor:pointer}
+.ui-tabs button:hover{background:#f7f7f5}
+.ui-foot .live-tag{color:var(--accent)}
+
+@media(max-width:1000px){
+  .live-grid{grid-template-columns:1fr 1fr;gap:22px}
+  .live-shots{grid-template-columns:1fr 1fr}
+}
+@media(max-width:720px){
+  .live-grid{grid-template-columns:1fr;gap:30px;margin-top:40px}
+  .live-shots{grid-template-columns:1fr;gap:16px;margin-top:40px}
+  .live-bar .ttl{font-size:11px}
+  .live-main figcaption,.live-card figcaption{flex-direction:column;gap:4px}
+}
+
+/* ---------- ui-tabs 实机切换（button 版，末尾追加覆盖） ---------- */
+.ui-tabs button{font-size:11.5px;font-weight:500;color:var(--quiet);padding:6px 12px;border-radius:5px;white-space:nowrap;line-height:1.4}
+.ui-tabs button.on{background:#f1f1ee;color:var(--ink);font-weight:700}
+.ui-tabs button em{font-family:var(--mono);font-size:9px;font-style:normal;color:var(--accent);margin-right:6px}
+@media(max-width:720px){
+  .ui-tabs button:nth-child(n+4),.ui-bar .rr{display:none}
+}
 </style>
 </head>
 <body>
@@ -425,9 +488,9 @@ footer{border-top:1px solid var(--line);background:var(--surface);padding:52px 0
       <span class="brand-txt"><b>IP 动态感知</b><span>ipsense</span></span>
     </a>
     <nav>
-      <a href="#features">功能</a><a href="#ui">界面</a><a href="#install">安装</a><a href="#skill">Skill</a><a href="#changelog">更新</a><a href="#sponsor">赞助</a><a href="#community">交流群</a>
+      <a href="#features">功能</a><a href="#live">实机</a><a href="#ui">界面</a><a href="#install">安装</a><a href="#skill">Skill</a><a href="#changelog">更新</a><a href="#sponsor">赞助</a><a href="#community">交流群</a>
     </nav>
-    <a class="btn btn-primary hd-cta" href="#install">下载 2.0.0</a>
+    <a class="btn btn-primary hd-cta" href="#install">下载 FPK</a>
   </div>
 </header>
 
@@ -452,48 +515,23 @@ footer{border-top:1px solid var(--line);background:var(--surface);padding:52px 0
       <div class="hero-sub-en">Six log sources · One clickable map</div>
       <p class="lead">跨平台日志可视化应用，支持飞牛 fnOS（FPK）与 OpenWrt / iStoreOS（apk / ipk）。汇总本机 SSH、Web、内核、路由器、审计与敲门网关日志，在双地图与 IP 来源画像里看清「谁在访问我的设备」。</p>
       <div class="btn-row">
-        <a class="btn btn-primary" href="#install">下载 2.0.0</a>
+        <a class="btn btn-primary" href="#install">下载 FPK</a>
         <a class="btn" href="https://github.com/wangbujiangwude/ipsense" target="_blank" rel="noopener">查看 GitHub 仓库 ↗</a>
       </div>
-      <div class="hero-meta"><span>版本 <b>2.0.0</b></span><span>三架构 <b>FPK</b></span><span>许可 <b>MIT</b></span><span>纯本地 <b>离线可用</b></span></div>
+      <div class="hero-meta"><span>版本 <b>2.0.2</b></span><span>通用包 <b>all FPK</b></span><span>许可 <b>MIT</b></span><span>纯本地 <b>离线可用</b></span></div>
     </div>
 
-    <div class="shot reveal" aria-label="产品界面示意">
+    <div class="shot reveal" aria-label="ipsense 真机界面截图">
       <div class="shot-bar">
         <span class="lg">i</span><span class="name">ipsense</span>
         <span class="tabs"><span class="on">态势总览</span><span>访问分析</span><span>来源记录</span></span>
         <span class="right">设置 · 提交单</span>
       </div>
-      <div class="shot-body">
-        <div class="shot-map">
-          <svg viewBox="0 0 420 250" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-            <g fill="none" stroke="rgba(20,20,25,.10)" stroke-width="1">
-              <ellipse cx="210" cy="125" rx="188" ry="104"/><ellipse cx="210" cy="125" rx="126" ry="104"/>
-              <line x1="22" y1="125" x2="398" y2="125"/><line x1="210" y1="21" x2="210" y2="229"/>
-              <line x1="84" y1="21" x2="84" y2="229"/><line x1="336" y1="21" x2="336" y2="229"/>
-            </g>
-            <g fill="none" stroke-linecap="round">
-              <path d="M64 186 Q150 44 292 78" stroke="#7fb6e6" stroke-width="2"/>
-              <path d="M96 208 Q226 52 356 152" stroke="#ed5a1a" stroke-width="2.2"/>
-              <path d="M52 124 Q180 30 250 196" stroke="#9ac6e8" stroke-width="1.6"/>
-              <path d="M148 218 Q300 60 378 96" stroke="#f0a26b" stroke-width="1.6"/>
-              <path d="M120 62 Q260 190 340 206" stroke="#a9cbe8" stroke-width="1.4"/>
-            </g>
-            <g fill="#2f6fed"><circle cx="64" cy="186" r="4"/><circle cx="96" cy="208" r="4"/><circle cx="52" cy="124" r="3.5"/><circle cx="148" cy="218" r="3.5"/><circle cx="120" cy="62" r="3"/></g>
-            <g fill="#ed5a1a"><circle cx="292" cy="78" r="4"/><circle cx="356" cy="152" r="4"/><circle cx="378" cy="96" r="3.5"/><circle cx="250" cy="196" r="3"/><circle cx="340" cy="206" r="3"/></g>
-            <g fill="none" stroke="#2f6fed" stroke-width="1"><circle cx="210" cy="125" r="22" opacity=".45"/><circle cx="210" cy="125" r="34" opacity=".28"/><circle cx="210" cy="125" r="46" opacity=".16"/></g>
-            <circle cx="210" cy="125" r="5" fill="#2f6fed"/>
-          </svg>
-          <span class="legend">频率 <i></i> 低 → 高</span>
-        </div>
-        <div class="shot-side">
-          <div class="stat"><label>访问事件</label><b>221,463</b></div>
-          <div class="stat"><label>独立来源 IP</label><b>940</b></div>
-          <div class="stat"><label>境外占比</label><b class="hl">42%</b></div>
-          <div class="bars"><i style="height:34%"></i><i style="height:52%"></i><i style="height:44%"></i><i style="height:70%"></i><i style="height:58%"></i><i style="height:86%"></i><i style="height:64%"></i><i style="height:92%"></i><i style="height:48%"></i><i style="height:38%"></i><i style="height:26%"></i><i style="height:18%"></i></div>
-        </div>
+      <div class="shot-real">
+        <img src="live/shot-overview.jpg" width="1440" height="900" loading="eager" decoding="async"
+             alt="ipsense 态势总览真机截图：四张统计卡、境外来源全球地图与弧线">
       </div>
-      <div class="shot-foot"><span class="tag">离线库主裁决</span><span>ip.sb 仅参考</span><span>边界以官方底图为准</span><span class="demo">界面示意 · 示例数据</span></div>
+      <div class="shot-foot"><span class="tag">离线库主裁决</span><span>ip.sb 仅参考</span><span>边界以官方底图为准</span><span class="demo live-tag">真机截图 · IP 已打码</span></div>
     </div>
   </div>
 </section>
@@ -672,41 +710,139 @@ footer{border-top:1px solid var(--line);background:var(--surface);padding:52px 0
   </div>
 </section>
 
+<!-- ============ LIVE ============ -->
+<section class="section alt" id="live">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="kicker">Live / 实机运行</span>
+      <h2>不是示意图，是<em>真机在跑</em></h2>
+      <p>下面每一帧都录自一台飞牛 NAS 上的 ipsense 2.0.2：六路日志实时接入，地图动效与画像下钻都是真实交互。截图中的 IP 地址与账号名已打码，底图由腾讯地图 GL JS 提供，国界与行政区划以官方底图为准。</p>
+    </div>
+
+    <figure class="live-main reveal">
+      <div class="live-frame">
+        <div class="live-bar">
+          <span class="dots"><i></i><i></i><i></i></span>
+          <span class="ttl">全球访问 · 3D 地球</span>
+          <span class="badge">LIVE · 录屏</span>
+        </div>
+        <picture>
+          <source srcset="live/live-globe.webp" type="image/webp">
+          <img src="live/live-globe.gif" width="839" height="260" loading="lazy" decoding="async"
+               alt="ipsense 3D 地球模式实机录屏：点阵地球缓慢自转，来源弧线从各地流向本机">
+        </picture>
+      </div>
+      <figcaption><b>01</b><span>3D 地球：来源点阵与流向弧线随访问实时刷新，左侧为地区 TOP 5，右下为 24 小时访问次数与来源地区数。</span></figcaption>
+    </figure>
+
+    <div class="live-grid">
+      <figure class="live-card reveal">
+        <div class="live-frame">
+          <div class="live-bar">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <span class="ttl">境外连线</span>
+            <span class="badge">LIVE</span>
+          </div>
+          <picture>
+            <source srcset="live/live-map-world.webp" type="image/webp">
+            <img src="live/live-map-world.gif" width="839" height="260" loading="lazy" decoding="async"
+                 alt="ipsense 境外连线模式实机录屏：卫星底图上的来源弧线与流动光点">
+          </picture>
+        </div>
+        <figcaption><b>02</b><span>境外连线：弧线按连接频率做 5 档单色热力，光点沿弧线从来源流向本机。</span></figcaption>
+      </figure>
+
+      <figure class="live-card reveal">
+        <div class="live-frame">
+          <div class="live-bar">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <span class="ttl">境内连线</span>
+            <span class="badge">LIVE</span>
+          </div>
+          <picture>
+            <source srcset="live/live-map-cn.webp" type="image/webp">
+            <img src="live/live-map-cn.gif" width="839" height="260" loading="lazy" decoding="async"
+                 alt="ipsense 境内连线模式实机录屏：国内来源弧线与落点">
+          </picture>
+        </div>
+        <figcaption><b>03</b><span>境内连线：与境外视图同一套口径，中国香港 / 中国澳门 / 中国台湾均计入境内。</span></figcaption>
+      </figure>
+
+      <figure class="live-card reveal">
+        <div class="live-frame">
+          <div class="live-bar">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <span class="ttl">点一行，看画像</span>
+            <span class="badge">LIVE</span>
+          </div>
+          <picture>
+            <source srcset="live/live-drill.webp" type="image/webp">
+            <img src="live/live-drill.gif" width="893" height="558" loading="lazy" decoding="async"
+                 alt="ipsense 来源记录实机录屏：点击一行后右侧滑出 IP 来源画像面板">
+          </picture>
+        </div>
+        <figcaption><b>04</b><span>下钻：来源记录任意一行都能点开画像——归属、协议构成、访问趋势与统计口径说明。</span></figcaption>
+      </figure>
+    </div>
+
+    <div class="live-shots">
+      <figure class="live-shot reveal">
+        <img src="live/shot-analysis.jpg" width="1440" height="900" loading="lazy" decoding="async"
+             alt="ipsense 访问分析页真机截图：境内与境外访问排名、协议构成、来源、登录页、入口与终端设备五张分析卡">
+        <figcaption><b><i>05</i>访问分析</b>境内 / 境外双榜独立排名，协议、来源、登录页、入口、终端五张分析卡。</figcaption>
+      </figure>
+      <figure class="live-shot reveal">
+        <img src="live/shot-records.jpg" width="1440" height="900" loading="lazy" decoding="async"
+             alt="ipsense 来源记录页真机截图：时间、来源、IP、归属地、协议、端口、判定与动作明细表">
+        <figcaption><b><i>06</i>来源记录</b>同源 IP 的多次访问合并为一行，可按范围、判定、协议、来源筛选并导出 CSV。</figcaption>
+      </figure>
+      <figure class="live-shot reveal">
+        <img src="live/shot-net.jpg" width="1440" height="900" loading="lazy" decoding="async"
+             alt="ipsense 连接与流量页真机截图：按时间聚合的上下行流量柱状图与按进程聚合的连接带宽">
+        <figcaption><b><i>07</i>连接与流量</b>流量柱状图按小时聚合上下行，进程带宽取自 Docker 配置与连接表。</figcaption>
+      </figure>
+      <figure class="live-shot reveal">
+        <img src="live/shot-geo.jpg" width="1440" height="900" loading="lazy" decoding="async"
+             alt="ipsense 全球分布模式真机截图：抽象坐标散点图，气泡大小表示访问次数">
+        <figcaption><b><i>08</i>全球分布</b>不依赖底图接口的抽象坐标散点，气泡大小表示访问次数，可点气泡看地区明细。</figcaption>
+      </figure>
+    </div>
+
+    <p class="live-note reveal"><b>关于这些画面：</b>录屏与截图来自一台真实设备的近 30 天数据（约 17.8 万次访问、6,378 次境内来源、246 次境外来源、9,300 余次扫描 / 异常）。为保护隐私，IP 地址与账号名已在页面内打码（形如 <code>192.168.•••.••</code>），地图不含任何自绘国界、省界或国名。</p>
+  </div>
+</section>
+
 <!-- ============ UI ============ -->
 <section class="section alt" id="ui">
   <div class="wrap">
     <div class="section-head reveal">
       <span class="kicker">Interface / 界面</span>
-      <h2>4 个平级 tab，移动端也能看</h2>
-      <p>2.0.0 把主界面收敛为 4 个平级 tab，补齐移动端断点；设置改为居中卡片弹窗，内部改平级分组 tab，配置保存统一到弹窗右上角。</p>
+      <h2>5 个平级 tab，移动端也能看</h2>
+      <p>主界面收敛为 5 个平级 tab，补齐移动端断点；设置改为居中卡片弹窗，内部改平级分组 tab，配置保存统一到弹窗右上角。上面是真机截图，点 tab 可切换。</p>
     </div>
     <div class="ui-shot reveal">
       <div class="ui-bar">
         <span class="lg">ip<i>sense</i></span>
-        <div class="ui-tabs"><b class="on"><em>01</em>态势总览</b><b><em>02</em>访问分析</b><b><em>03</em>来源记录</b><b><em>04</em>工具配置</b></div>
+        <div class="ui-tabs" id="uiTabs">
+          <button type="button" class="on" data-shot="overview"><em>01</em>态势总览</button>
+          <button type="button" data-shot="analysis"><em>02</em>访问分析</button>
+          <button type="button" data-shot="records"><em>03</em>来源记录</button>
+          <button type="button" data-shot="net"><em>04</em>连接与流量</button>
+          <button type="button" data-shot="tools"><em>05</em>工具配置</button>
+        </div>
         <span class="rr">提交单 · 关于 · 设置</span>
       </div>
-      <div class="ui-grid">
-        <div class="ui-map">
-          <svg viewBox="0 0 620 230" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-            <g fill="none" stroke="rgba(20,20,25,.10)" stroke-width="1"><ellipse cx="310" cy="115" rx="280" ry="100"/><ellipse cx="310" cy="115" rx="190" ry="100"/><line x1="30" y1="115" x2="590" y2="115"/><line x1="310" y1="15" x2="310" y2="215"/></g>
-            <g fill="none" stroke-linecap="round"><path d="M80 176 Q210 30 430 72" stroke="#7fb6e6" stroke-width="2"/><path d="M110 196 Q300 40 520 150" stroke="#ed5a1a" stroke-width="2.2"/><path d="M64 100 Q260 20 360 190" stroke="#a9cbe8" stroke-width="1.5"/><path d="M190 204 Q400 46 560 92" stroke="#f0a26b" stroke-width="1.5"/></g>
-            <g fill="#2f6fed"><circle cx="80" cy="176" r="4"/><circle cx="110" cy="196" r="4"/><circle cx="64" cy="100" r="3"/><circle cx="190" cy="204" r="3"/></g>
-            <g fill="#ed5a1a"><circle cx="430" cy="72" r="4"/><circle cx="520" cy="150" r="4"/><circle cx="360" cy="190" r="3"/><circle cx="560" cy="92" r="3"/></g>
-            <g fill="none" stroke="#2f6fed" opacity=".3"><circle cx="310" cy="115" r="26"/><circle cx="310" cy="115" r="40"/><circle cx="310" cy="115" r="54"/></g>
-            <circle cx="310" cy="115" r="5" fill="#2f6fed"/>
-          </svg>
-        </div>
-        <div class="ui-side">
-          <div class="ui-stat"><label>访问事件</label><b>221,463</b></div>
-          <div class="ui-stat"><label>独立来源 IP</label><b>940</b></div>
-          <div class="ui-stat wide"><i style="height:28%"></i><i style="height:46%"></i><i style="height:38%"></i><i style="height:66%"></i><i style="height:52%"></i><i style="height:82%"></i><i style="height:58%"></i><i style="height:90%"></i><i style="height:70%"></i><i style="height:44%"></i><i style="height:34%"></i><i style="height:22%"></i></div>
-        </div>
+      <div class="ui-real" id="uiReal">
+        <img class="on" data-shot="overview" src="live/shot-overview.jpg" width="1440" height="900" loading="eager" decoding="async" alt="ipsense 态势总览真机截图">
+        <img data-shot="analysis" src="live/shot-analysis.jpg" width="1440" height="900" loading="eager" decoding="async" alt="ipsense 访问分析真机截图">
+        <img data-shot="records" src="live/shot-records.jpg" width="1440" height="900" loading="eager" decoding="async" alt="ipsense 来源记录真机截图">
+        <img data-shot="net" src="live/shot-net.jpg" width="1440" height="900" loading="eager" decoding="async" alt="ipsense 连接与流量真机截图">
+        <img data-shot="tools" src="live/shot-tools.jpg" width="1440" height="900" loading="eager" decoding="async" alt="ipsense 工具配置真机截图">
       </div>
-      <div class="ui-foot"><span>访问频率与排名</span><div class="bars2"><i></i><i></i><i></i></div><span class="demo">界面示意 · 示例数据</span></div>
+      <div class="ui-foot"><span>5 个平级 tab · 真机截图</span><div class="bars2"><i></i><i></i><i></i></div><span class="demo live-tag">点上方 tab 切换 · IP 已打码</span></div>
     </div>
     <div class="ui-notes reveal">
-      <div class="ui-note"><b>平级 tab</b><span>态势总览 / 访问分析 / 来源记录 / 工具配置，四个入口一次点开，不再层层嵌套。</span></div>
+      <div class="ui-note"><b>平级 tab</b><span>态势总览 / 访问分析 / 来源记录 / 连接与流量 / 工具配置，五个入口一次点开，不再层层嵌套。</span></div>
       <div class="ui-note"><b>卡片弹窗</b><span>设置改为居中卡片，内部分组 tab 平级；保存统一在弹窗右上角，一次提交全部配置。</span></div>
       <div class="ui-note"><b>移动端适配</b><span>补齐窄屏断点，桌面与手机共用同一套数据口径，不另做一套简化版。</span></div>
     </div>
@@ -733,6 +869,7 @@ footer{border-top:1px solid var(--line);background:var(--surface);padding:52px 0
           <p id="fpkDesc">通用包，x86 与 ARM64 设备均可安装；日常升级选它最省事。</p>
           <a class="btn btn-primary" id="dlBtn" href="https://github.com/wangbujiangwude/ipsense/releases/download/v2.0.0/ipsense_2.0.0_all.fpk" target="_blank" rel="noopener">下载 FPK ↗</a>
           <div class="upgrade-note"><b>升级提示：</b>fnOS 对已安装应用只校验、不替换文件，从旧版本升级请先卸载再安装；用户数据会保留，新增默认配置只在缺键时写入。</div>
+          <div class="upgrade-note" style="border-left:3px solid var(--accent)"><b>版本说明：</b>本站展示的最新版本为 <code>2.0.2</code>（含简介前置、首次启动打赏引导与动画地球图标，已在真机验证）；当前 GitHub Releases 可下载的安装包仍为 <code>2.0.0</code>。<code>2.0.2</code> 正式安装包将与 OpenWrt / iStoreOS 端同步后一并发布，届时下载链接自动切换，请稍候。</div>
         </div>
         <ol class="install-steps">
           <li><i>01</i>应用中心 → 手动安装 → 导入 FPK</li>
@@ -809,7 +946,7 @@ footer{border-top:1px solid var(--line);background:var(--surface);padding:52px 0
           <a class="btn btn-primary" href="./ipsense-agent-bridge.zip" download>下载 Skill 包 ↧</a>
           <a class="btn" href="https://github.com/wangbujiangwude/ipsense/tree/main/skills/ipsense-agent-bridge" target="_blank" rel="noopener">GitHub 源码 ↗</a>
         </div>
-        <p class="dl-note">前置：fnOS 已装并运行 ipsense 2.0.0。离线单独打开本页时，下载按钮请用右侧 GitHub 源码入口。主包 2.0.0 / skill 规矩线 1.1.29，两边靠 /api/mh/* 接口契约解耦。</p>
+        <p class="dl-note">前置：fnOS 已装并运行 ipsense 2.0.x。离线单独打开本页时，下载按钮请用右侧 GitHub 源码入口。主包 2.0.x / skill 规矩线 1.1.29，两边靠 /api/mh/* 接口契约解耦。</p>
       </div>
       <div class="skill-code">
         <span class="kicker">Terminal / 首次配置</span>
@@ -846,14 +983,33 @@ python scripts/mh.py key status</pre>
   <div class="wrap">
     <div class="section-head reveal">
       <span class="kicker">Changelog / 更新日志</span>
-      <h2>2.0.0，一次到位</h2>
-      <p>平级 tab、10 渠道预警、地图 FX 与合规卫星底图合并为一个大版本；1.1.30 的数据口径修复一并继承。</p>
+      <h2>持续迭代，只观测不越界</h2>
+      <p>从 2.0.0 的大版本合并，到 2.0.1 / 2.0.2 的元信息与体验打磨；1.1.30 的数据口径修复一并继承。</p>
     </div>
     <div class="log-wrap reveal">
       <div class="log-block">
-        <strong class="ver">2.0.0（当前版本）<span>CURRENT</span></strong>
+        <strong class="ver">2.0.2（当前版本）<span>CURRENT</span></strong>
         <ul>
-          <li><span class="ic">🆕</span>主界面收敛为 4 个平级 tab，补齐移动端断点</li>
+          <li><span class="ic">🆕</span>应用简介前置社群与公众号入口，红线声明顺延下移</li>
+          <li><span class="ic">🆕</span>首次启动弹出「关于」与打赏码，确认后不再重复</li>
+          <li><span class="ic">🆕</span>应用图标换成 3D 地球，并支持流动的动画效果</li>
+          <li><span class="ic">🧩</span>开发者主页指向官网，B 站作为发布渠道</li>
+          <li><span class="ic">🧩</span>公众号图改用 GitHub raw，避免官网图 404</li>
+        </ul>
+      </div>
+      <div class="log-block">
+        <strong class="ver">2.0.1</strong>
+        <ul>
+          <li><span class="ic">🆕</span>关于页内置公众号二维码，可扫码关注</li>
+          <li><span class="ic">🆕</span>应用介绍补充 2.0 新功能与官网、仓库、社群链接</li>
+          <li><span class="ic">🧩</span>开发者主页指向 GitHub，发布渠道指向 B 站</li>
+          <li><span class="ic">🧩</span>版本号滚动至 2.0.1</li>
+        </ul>
+      </div>
+      <div class="log-block">
+        <strong class="ver">2.0.0</strong>
+        <ul>
+          <li><span class="ic">🆕</span>主界面收敛为 5 个平级 tab，补齐移动端断点</li>
           <li><span class="ic">🆕</span>设置页改居中卡片弹窗，内部改平级分组 tab</li>
           <li><span class="ic">🆕</span>预警通知 10 个渠道全接，严格纯外发</li>
           <li><span class="ic">🆕</span>两类异常规则：IP 端口扫描、大流量上传下载</li>
@@ -952,7 +1108,7 @@ python scripts/mh.py key status</pre>
     <h2>从看清<em>第一个来源</em>开始</h2>
     <p>不用先申请 Key，不用改防火墙，装完打开就能看见谁在访问你的设备。</p>
     <div class="btn-row">
-      <a class="btn btn-primary" href="#install">下载 2.0.0</a>
+      <a class="btn btn-primary" href="#install">下载 FPK</a>
       <a class="btn" href="https://github.com/wangbujiangwude/ipsense" target="_blank" rel="noopener">GitHub 仓库 ↗</a>
       <a class="btn" href="#skill">配套 Skill</a>
       <a class="btn" href="#community">加入交流群</a>
@@ -980,7 +1136,7 @@ python scripts/mh.py key status</pre>
       </div>
       <div class="ft-col">
         <h4>INFO</h4>
-        <span>当前版本 2.0.0</span><span>许可 MIT</span><span>平台 fnOS 1.1.8+</span><span>维护者 老汪不讲武德</span>
+        <span>当前版本 2.0.2</span><span>许可 MIT</span><span>平台 fnOS 1.1.8+</span><span>维护者 老汪不讲武德</span>
       </div>
     </div>
     <div class="ft-bottom">
@@ -1173,6 +1329,24 @@ python scripts/mh.py key status</pre>
   }
   load(true);
   setInterval(function(){if(!document.hidden)load(false);},60000);
+})();
+</script>
+
+<script>
+/* 实机截图 tab 切换（2026-12-12） */
+(function(){
+  var tabs=document.getElementById('uiTabs');
+  var real=document.getElementById('uiReal');
+  if(!tabs||!real) return;
+  var btns=tabs.querySelectorAll('button[data-shot]');
+  var imgs=real.querySelectorAll('img[data-shot]');
+  tabs.addEventListener('click',function(e){
+    var b=e.target.closest('button[data-shot]');
+    if(!b) return;
+    var k=b.getAttribute('data-shot');
+    btns.forEach(function(x){x.classList.toggle('on',x===b);});
+    imgs.forEach(function(x){x.classList.toggle('on',x.getAttribute('data-shot')===k);});
+  });
 })();
 </script>
 </body>

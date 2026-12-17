@@ -3,4 +3,17 @@
 [ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
 [ -x /etc/init.d/ipsense ] && /etc/init.d/ipsense enable
 [ -x /etc/init.d/ipsense ] && /etc/init.d/ipsense start
+
+# LuCI 入口随轻量包一起装：清菜单缓存 + 重载 rpcd 让菜单 / ACL 立即生效
+rm -f /tmp/luci-indexcache.*.json 2>/dev/null
+[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd reload >/dev/null 2>&1
+
+LAN_IP="$(uci -q get network.lan.ipaddr 2>/dev/null)"
+[ -z "${LAN_IP}" ] && LAN_IP="<路由器LAN地址>"
+echo ""
+echo "  IP 动态感知 · 轻量版已安装"
+echo "  应用界面    http://${LAN_IP}:8099/"
+echo "  LuCI 入口   服务 → IP 动态感知（轻量版）（运行状态 / 启动 / 停止 / 重启 / 开机自启）"
+echo "              菜单已随本包安装；若没看到，退出并重新登录一次 LuCI 即可"
+echo ""
 exit 0

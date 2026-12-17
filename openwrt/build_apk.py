@@ -33,7 +33,7 @@ HOST, PORT = CFG["OPENWRT_HOST"], int(CFG["OPENWRT_PORT"])
 USER, PASS = CFG["OPENWRT_USER"], CFG["OPENWRT_PASS"]
 
 NAME = "ipsense-owrt"
-VERSION = "0.2.0-r1"
+VERSION = "0.3.0-r1"
 ARCH = "aarch64_generic"
 REMOTE_ROOT = "/tmp/ipsense-build"
 REMOTE_FS = REMOTE_ROOT + "/rootfs"
@@ -52,6 +52,7 @@ BIN_SRC = OW / "ipsense-owrt" / "target" / "aarch64-unknown-linux-musl" / "relea
 XDB_SRC = ROOT / "src" / "app" / "server" / "data" / "ip2region_v4.xdb"
 ROOTFS_SRC = OW / "rootfs"
 SCRIPTS_SRC = OW / "scripts"
+LITE_LUCI_SRC = OW / "lite-luci"
 
 MODES = {
     "/usr/bin/ipsense-owrt": 0o755,
@@ -99,6 +100,19 @@ def main():
         if p.is_file():
             rel = p.relative_to(ROOTFS_SRC).as_posix()
             put(rel, p.read_bytes(), 0o755 if rel == "etc/init.d/ipsense" else 0o644)
+
+    # ---- LuCI 入口随轻量包一起发（菜单 / ACL / 服务控制页，管 ipsense）----
+    # 文件名用 ipsense-owrt-lite.*，菜单路径 admin/services/ipsense-lite，
+    # 与完整包 ipsense-owrt-full.* / ipsense-full 零路径冲突，两包可单独或并存安装。
+    luci_files = 0
+    if LITE_LUCI_SRC.is_dir():
+        for p in sorted(LITE_LUCI_SRC.rglob("*")):
+            if p.is_file():
+                rel = p.relative_to(LITE_LUCI_SRC).as_posix()
+                put(rel, p.read_bytes(), 0o644)
+                luci_files += 1
+    result["luci_files"] = luci_files
+    assert luci_files >= 3, "轻量版 LuCI 入口文件缺失（menu.d / acl.d / view）"
 
     # ---------- 2) apk 元数据 ----------
     meta_dir = STAGE / "lib" / "apk" / "packages"

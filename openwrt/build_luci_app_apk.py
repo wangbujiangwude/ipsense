@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""构建 luci-app-ipsense 0.1.0-r1 的 OpenWrt 25.12 .apk（ADB v3, arch=all）。
+"""构建 luci-app-ipsense 0.1.1-r1 的 OpenWrt 25.12 .apk（ADB v3, arch=all）。
 
 只在目标机 /tmp/ipsense-luci-build 下工作，不装包、不改系统：
   1. 本地组装 payload → build/_luci_apk_staging
@@ -42,7 +42,7 @@ if "--sign-key" in sys.argv[1:]:
     SIGN_KEY_LOCAL = pathlib.Path(_a[_a.index("--sign-key") + 1])
 
 NAME = "luci-app-ipsense"
-VERSION = "0.1.0-r1"
+VERSION = "0.1.1-r1"
 ARCH = "noarch"
 REMOTE_ROOT = "/tmp/ipsense-luci-build"
 REMOTE_FS = REMOTE_ROOT + "/rootfs"

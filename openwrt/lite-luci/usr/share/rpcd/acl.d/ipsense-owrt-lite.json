@@ -1,0 +1,25 @@
+{
+  "ipsense-owrt-lite": {
+    "description": "IP 动态感知（OpenWrt 轻量版）服务控制入口",
+    "read": {
+      "uci": [
+        "ipsense"
+      ],
+      "ubus": {
+        "rc": [
+          "list"
+        ]
+      }
+    },
+    "write": {
+      "uci": [
+        "ipsense"
+      ],
+      "ubus": {
+        "rc": [
+          "init"
+        ]
+      }
+    }
+  }
+}

@@ -12,11 +12,11 @@
 
 | 平台 / 发行版 | 产物 | 架构 | 当前版本 | 说明 |
 |---|---|---|---|---|
-| 飞牛 fnOS（FPK 原生应用） | `ipsense_2.0.0_{all,x86,arm}.fpk` | `all` 通用 / `x86_64` / `ARM64 (aarch64)` | 2.0.0 | 主包；NAS 9 类日志、55 个 API、4 个 tab |
-| OpenWrt / iStoreOS 25.12（apk-tools 3，完整移植版） | `ipsense-owrt-full-0.3.1-r1-signed.apk` | `aarch64_generic`（musl） | 0.3.1-r1 | 8097；57 个 API（多 `/api/dirs` 与 `/api/dirs/create`）、4 个 tab |
-| OpenWrt / iStoreOS 25.12（Rust 轻量版） | `ipsense-owrt-0.2.0-r1-signed.apk` | `aarch64-unknown-linux-musl` 静态单二进制 | 0.2.0-r1 | 8099；零 crate 依赖，仅 3 个 API |
-| OpenWrt LuCI 菜单 | `luci-app-ipsense-0.1.0-r1.apk` | `noarch`（apk 架构无关字段，⛔ 不是 opkg 的 `all`） | 0.1.0-r1 | 服务 → IP 动态感知，整页跳 8097 / 8099 |
-| OpenWrt 24.10（opkg） | `ipsense-owrt_0.2.0-r1_aarch64_generic.ipk` | `aarch64_generic` | 0.2.0-r1 | gzip tar 外层（非 Debian `ar`），QEMU 真机 16/16 验证 |
+| 飞牛 fnOS（FPK 原生应用） | `ipsense_2.0.2_all.fpk` | `all` 通用（x86_64 与 ARM64 均可） | 2.0.2 | 主包；NAS 9 类日志、59 个 API、5 个 tab |
+| OpenWrt / iStoreOS 25.12（apk-tools 3，完整移植版） | `ipsense-owrt-full-2.0.2-signed.apk` | `aarch64_generic`（musl） | 2.0.2 | 8097；61 个 API（多 `/api/dirs` 与 `/api/dirs/create`）、5 个 tab；自带「IP 动态感知（完整版）」LuCI 菜单 |
+| OpenWrt / iStoreOS 25.12（Rust 轻量版） | `ipsense-owrt-0.3.0-r1-signed.apk` | `aarch64-unknown-linux-musl` 静态单二进制 | 0.3.0-r1 | 8099；零 crate 依赖，仅 3 个 API；自带「IP 动态感知（轻量版）」LuCI 菜单 |
+| OpenWrt LuCI 兼容入口（非必需） | `luci-app-ipsense-0.1.1-r1.apk` | `noarch`（apk 架构无关字段，⛔ 不是 opkg 的 `all`） | 0.1.1-r1 | 旧安装的兼容快捷入口；两个主包已各自自带菜单 |
+| OpenWrt 24.10（opkg） | `ipsense-owrt_0.3.0-r1_aarch64_generic.ipk` | `aarch64_generic` | 0.3.0-r1 | 轻量版 gzip tar 外层（非 Debian `ar`），内置 LuCI 菜单与服务控制页 |
 | 任意平台（agent 侧） | `ipsense-agent-bridge.zip` | 纯 Python 3.8+，跨平台 | 随 Release 发布 | 提交单 / 处置 CLI；fnOS 走原生 `fw.conf`，OpenWrt 走 fw4 / banIP |
 
 签名公钥 `ipsense-signing.rsa.pub` 与 `SHA256SUMS.txt` 随每个 Release 发布。
@@ -41,7 +41,7 @@ apk 包由 Alpine `apk-tools-static` 的 `apk.static mkpkg` 构建（系统 apk 
 - 访问频率趋势、境内 / 境外排名、五张访问分析卡，均可点击下钻
 - 腾讯 / 高德 / 百度 / 天地图四家合规底图可切换，也支持自定义接口
 - 定时生成一份 AI 可读的 Markdown 汇总日志，方便交给 AI 分析态势
-- 4 个平级 tab 主界面 + 移动端适配，设置改居中卡片弹窗与平级分组 tab
+- 5 个平级 tab 主界面 + 移动端适配，设置改居中卡片弹窗与平级分组 tab
 - 预警通知 10 个渠道全接（企业微信 / 钉钉 / 飞书 / Bark / PushPlus / 魔法推送 /
   SMTP 邮件 / 企业微信应用 / 通用 Webhook / MeoW），两类异常规则，严格纯外发
 - 三张地图 FX 覆盖层（流动光点 / 出口 IP 雷达 / 每 5 秒新坐标点）+ 首帧加载遮罩
@@ -53,49 +53,39 @@ apk 包由 Alpine `apk-tools-static` 的 `apk.static mkpkg` 构建（系统 apk 
 ## 安装 · 飞牛 fnOS
 
 
-在飞牛 fnOS 应用中心选择「手动安装」，导入 `release/` 下对应架构的 `.fpk`：
-
-| 文件 | 适用 |
-|---|---|
-| `ipsense_2.0.0_all.fpk` | 通用包，x86 / ARM64 均可 |
-| `ipsense_2.0.0_x86.fpk` | x86_64 设备 |
-| `ipsense_2.0.0_arm.fpk` | ARM64 设备 |
-
-三个包内容一致，选与设备架构对应的即可。装完打开就能看：默认开启本机日志、路由器日志与 fnOS 审计三路，其余数据源在设置里按需开启。地图密钥需自行申请，未配置时前端只画坐标散点示意。
+在飞牛 fnOS 应用中心选择「手动安装」，导入 `ipsense_2.0.2_all.fpk`（`all` 通用包，x86_64 与 ARM64 都能装）。本次 2.0.2 只发 `all` 单包，不再单独提供 x86 / arm 分包。装完打开就能看：默认开启本机日志、路由器日志与 fnOS 审计三路，其余数据源在设置里按需开启。地图密钥需自行申请，未配置时前端只画坐标散点示意。
 
 ## 安装 · OpenWrt / iStoreOS
 
-25.12（apk-tools 3）：先把 `ipsense-signing.rsa.pub` 放进 `/etc/apk/keys/`，再执行
+**完整包与轻量包已彻底拆分**：两个包各自自带 LuCI 菜单 / ACL / 服务控制页，按路由器配置任选其一安装即可，也可并存；不再需要额外装菜单包。
+
+| 你的情况 | 选哪个 | 装完得到什么 |
+|---|---|---|
+| 想要主包 2.0.2 全部功能（地图 / 3D 地球 / 连接与流量 / 汇总日志 / 提交单 / 预警） | **完整包 `ipsense-owrt-full`** | 8097 完整界面 + LuCI「IP 动态感知（完整版）」服务控制页；依赖 `python3` |
+| 路由器存储 / 内存紧张，只要连接跟踪 + 系统日志的 IP 观测 | **轻量包 `ipsense-owrt`** | 8099 内嵌页 + LuCI「IP 动态感知（轻量版）」服务控制页；单个 Rust 二进制，零运行时依赖 |
+| 想两个都试 | **两个都装** | 端口 8097 / 8099，数据目录隔离，两套菜单互不干涉 |
+
+25.12（apk-tools 3）：先把 `ipsense-signing.rsa.pub` 放进 `/etc/apk/keys/`，再按需安装
 
 ```sh
-apk add ipsense-owrt-full-0.3.1-r1-signed.apk
-apk add ipsense-owrt-full          # 用纯包名解钉 /etc/apk/world
+apk add ipsense-owrt-full-2.0.2-signed.apk     # 完整包
+apk add ipsense-owrt-full                      # 用纯包名解钉 /etc/apk/world
+
+apk add ipsense-owrt-0.3.0-r1-signed.apk       # 轻量包（可选）
+apk add ipsense-owrt                           # 解 world 钉住
 ```
 
 **装完怎么打开**：`apk add` 的终端输出会直接打印访问地址，形如
-`打开入口  http://192.168.3.20:8097/`。浏览器打开这个地址就是完整版界面
+`打开入口  http://192.168.3.20:8097/`（轻量版 `8099`）。浏览器打开这个地址就是对应界面
 （把 IP 换成自己路由器的 LAN 地址）；不需要等 LuCI、不需要重启设备。
 
 > 用文件路径 `apk add` 会把路径钉进 `world`，必须补一条纯包名解钉；
 > **同版本号改内容必须先 `apk del` 再 `apk add`**，否则 apk 不会替换已装包。
 
-**想要 LuCI 菜单**（服务 → IP 动态感知），菜单是独立的第三个包，需另外安装：
+**LuCI 菜单随包自带**：装哪个包就得到哪套入口 —— 完整版 →「服务 → IP 动态感知（完整版）」，轻量版 →「服务 → IP 动态感知（轻量版）」。安装钩子会自动清理 LuCI 菜单缓存并重载 `rpcd`，**退出并重新登录 LuCI** 后可见。旧的 `luci-app-ipsense`（现为 `0.1.1-r1` 兼容入口包）**非必需**，已装过的可 `apk del luci-app-ipsense`。
+> 若菜单仍不显示，手动补 `rm -f /tmp/luci-indexcache.*.json` + `/etc/init.d/rpcd reload` 并用无痕窗口重新登录。
 
-```sh
-apk add luci-app-ipsense-0.1.0-r1-signed.apk
-apk add luci-app-ipsense          # 解 world 钉住
-```
-
-菜单包安装时会自动清理 LuCI 菜单缓存并重载 `rpcd`，**退出并重新登录 LuCI** 后
-到「服务 → IP 动态感知」打开，同级还有「轻量版 · 8099」。
-
-> 主包本身不含任何 LuCI 文件，只装主包**不会**在「服务」里出现菜单项 ——
-> 这是刻意的分包设计（改菜单不必重签 4.6 MB 主包），不是安装失败。
-> 若菜单仍不显示，手动补 `rm -f /tmp/luci-indexcache.*.json` +
-> `/etc/init.d/rpcd reload` 并用无痕窗口重新登录。
-
-Rust 轻量版、24.10 的 `.ipk` 与全部资产见 Release Assets，完整说明在
-[openwrt/README.md](openwrt/README.md)。
+24.10 的 `.ipk`（`ipsense-owrt_0.3.0-r1_aarch64_generic.ipk`）与全部资产见 Release Assets，完整说明在 [openwrt/README.md](openwrt/README.md)。
 
 ## 让 agent 接管处置（可选，与 FPK 独立）
 

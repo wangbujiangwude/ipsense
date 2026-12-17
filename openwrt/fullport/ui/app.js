@@ -290,7 +290,7 @@
     ordersTab: 'pending', ordersOpen: {},
     // 2.0.0 B2：主界面平级 tab / 布局模式 / 设置卡片内部分组 tab
     mainView: 'overview', layout: 'tabs', settingsTab: 'data',
-    geoMap: null, geoMarks: null, geoMarkIndex: {}, geoHits: [],
+    bubbles: null, geoHits: [],
     // 1.1.3：五卡放大面板状态（来源矩形用于关闭时无缝收回）
     zoomOn: false, zoomDim: '', zoomName: '', zoomFrom: null,
     // 1.1.9：软件汇总日志状态（/api/summary/status 与 /api/config 下发）
@@ -304,30 +304,32 @@
     // 仅作为有 KEY 路径的视觉选项；无 KEY 降级为纯抽象卫星质感背景。
     mapBase: 'satellite',
     // 2.0.0 返工：设置抽屉「未保存修改」标记（只做视觉提示，不弹阻塞确认）
-    settingsDirty: false
+    settingsDirty: false,
+    // 2.0.0：记录表「折叠同类」开关与已展开的折叠组（按本页下标，刷新后失效）
+    recFold: true, recOpen: {}
   };
   // 细线：频率靠色相（冷→热）而不是粗度区分，避免压盖浅色合规底图上的地名。
   // 1.0.11 起整条弧线统一单色：颜色只表达连接频率，不再沿线做明度渐隐，
   // 境内外两张图共用同一套色阶，方向感交给汇聚端点而非分段拼接。
-  var ARC_LEVELS = 5;
-  var ARC_TIER_IDS = [1, 2, 3, 4, 5];
-  var ARC_TIER = { 1: { w: 2, cw: 1.2, a: 0.50 },
-                   2: { w: 2, cw: 1.4, a: 0.62 },
-                   3: { w: 2, cw: 1.6, a: 0.74 },
-                   4: { w: 3, cw: 1.9, a: 0.87 },
-                   5: { w: 3, cw: 2.2, a: 1.0 } };
-  // 频率热力色阶：低频冷（青 / 蓝）→ 中频琥珀 → 中高橙 → 高频红。
-  // 连线与来源圆点共用这 5 个颜色，图例也直接由此生成。
-  var ARC_HEAT = [
-    '#5cc3dd',   // 1 低频 · 青
-    '#4a9fe0',   // 2 中低 · 蓝
-    '#f5b423',   // 3 中频 · 琥珀
-    '#f97316',   // 4 中高 · 橙
-    '#ef4444'    // 5 高频 · 红
-  ];
+  //
+  // 2.0：色阶的**唯一数据源**在 map/core.js（NS.ARC_HEAT / NS.ARC_TIER /
+  // NS.ARC_TIER_IDS / NS.ARC_LEVELS）。弧线由 map/energy.js 画、图例在这里画，
+  // 两边必须读同一份 —— 12-10 重构时这里留了一份旧色值，导致图例标的颜色
+  // 和实际画出来的弧线对不上。现在只做转发，模块缺失时才用兜底值。
+  var _M0 = window.IPSENSE_MAP || {};
+  var ARC_LEVELS = _M0.ARC_LEVELS || 5;
+  var ARC_TIER_IDS = _M0.ARC_TIER_IDS || [1, 2, 3, 4, 5];
+  var ARC_TIER = _M0.ARC_TIER || { 1: { cw: 1.0, a: 0.42 }, 2: { cw: 1.3, a: 0.54 },
+                                   3: { cw: 1.7, a: 0.68 }, 4: { cw: 2.1, a: 0.82 },
+                                   5: { cw: 2.6, a: 0.95 } };
+  // 频率热力色阶：低频冷（青 / 蓝）→ 中频靛 → 中高琥珀 → 高频红。
+  // 连线、来源圆点、图例、协议配色共用这 5 个颜色。
+  var ARC_HEAT = _M0.ARC_HEAT || ['#22d3ee', '#38bdf8', '#818cf8', '#f59e0b', '#ef4444'];
   var HEAT_NAME = ['低频', '中低', '中频', '中高', '高频'];
-  var WORLD_BOUNDS = { latMin: -58, latMax: 78, lngMin: -180, lngMax: 180 };
-  var CN_BOUNDS = { latMin: 17, latMax: 55, lngMin: 72, lngMax: 136 };
+  // 视图窗口同样只在 map/proj.js 定义（NS.WORLD_BOUNDS / NS.CN_BOUNDS）；
+  // 这里保留同名变量只是为了旧代码路径不再意外引用到 undefined。
+  var WORLD_BOUNDS = _M0.WORLD_BOUNDS || { latMin: -58, latMax: 80, lngMin: -180, lngMax: 180 };
+  var CN_BOUNDS = _M0.CN_BOUNDS || { latMin: 17, latMax: 54, lngMin: 73, lngMax: 136 };
 
   // ---- 指标 / 提示条 ----
   function renderStatus(d, sources) {
@@ -500,10 +502,16 @@
     var max = list[0].count || 1;
     var h = ['<div class="rank-head"><span>地区</span><span>访问次数 / 独立 IP</span></div>'];
     list.forEach(function (r, i) {
+      // 12-11：名次越靠前，地区名字号越大（第 1 名 17px，逐名 -0.65px，11.5px 封底），
+      // 前 3 名同步加粗，榜单第一眼就能看出头部地区。字号走 inline style，
+      // 不动 .rank-row 的历史 grid 定义。
+      var fs = Math.max(11.5, 17 - i * 0.65).toFixed(2);
+      var fw = i === 0 ? 700 : (i < 3 ? 620 : 500);
       h.push('<div class="rank-row ' + cls + '" data-region="' + esc(r.name) +
         '" data-scope="' + (scope || '') + '" title="点击查看该地区来源 IP 明细">' +
         '<span class="idx">' + (i + 1) + '</span>' +
-        '<span class="nm" title="' + esc(r.name) + '">' + esc(r.name) + '</span>' +
+        '<span class="nm" style="font-size:' + fs + 'px;font-weight:' + fw + '" title="' +
+        esc(r.name) + '">' + esc(r.name) + '</span>' +
         '<span class="bar"><i style="width:' + Math.max(3, (r.count / max) * 100).toFixed(1) + '%"></i></span>' +
         '<span class="num">' + num(r.count) + ' <small>/' + num(r.ips) + '</small></span></div>');
     });
@@ -752,7 +760,7 @@
   // 三张地图的容器、SDK 实例与绘制逻辑全部保留，只是叠在同一块 .map-stage 里。
   // 关键约束：TMap SDK 初始化时容器必须有真实宽高，display:none 会抛异常白屏，
   // 所以非活动层只降透明度 + 关指针事件，绝不隐藏、绝不重建实例。
-  var MAP_MODE_LAYERS = { world: 'worldWrap', cn: 'cnWrap', geo: 'geoWrap' };
+  var MAP_MODE_LAYERS = { world: 'worldWrap', cn: 'cnWrap', geo: 'geoWrap', globe: 'globeWrap' };
   function setMapMode(mode, save) {
     if (!MAP_MODE_LAYERS[mode]) mode = 'world';
     S.mapMode = mode;
@@ -769,7 +777,7 @@
       tag.textContent = btn.getAttribute('data-tag') || '';
       tag.className = 'tag ' + (btn.getAttribute('data-tagcls') || 'tag-blue');
       var lg = $('mapModeLegend'), line = $('mapModeLegendLine');
-      lg.style.display = mode === 'geo' ? 'none' : '';
+      lg.style.display = (mode === 'geo' || mode === 'globe') ? 'none' : '';
       line.className = mode === 'cn' ? 'lg-green' : 'lg-red';
     }
     Object.keys(MAP_MODE_LAYERS).forEach(function (k) {
@@ -779,10 +787,15 @@
     });
     // 供自动化验收读取当前模式
     try { document.body.dataset.mapMode = mode; } catch (e) {}
+    // 2.0.1：离开 3D 地球时必须停掉它的 rAF 循环，否则后台空转吃 CPU。
+    // globe 相关调用一律包 try/catch：自检会把 setMapMode 单独抽出来喂 mock DOM，
+    // 未注入的标识符不能影响 world / cn / geo 三条既有路径。
+    if (mode !== 'globe') { try { stopGlobe(); } catch (e) {} }
     // 切过去之后补一次重绘 / resize：部分浏览器会暂停透明层的渲染帧
     if (mode === 'geo') {
-      try { if (S.geoMap) S.geoMap.resize(); } catch (e) {}
       drawGeo();
+    } else if (mode === 'globe') {
+      try { startGlobe(); } catch (e) {}
     } else {
       try {
         var m = mode === 'cn' ? S.cn : S.world;
@@ -791,15 +804,6 @@
       requestMapDraw(true);
     }
     if (save !== false) writeUiPref({ mapMode: mode });
-    // 2.0.0 B4：切视图立即重画 FX，清掉旧层残留的一帧与上一视图的投放点
-    try {
-      S.fx.reveal = []; S.fx.revealAt = 0; S.fx.cursor = 0;
-      Object.keys(FX.IDS).forEach(function (k) {
-        var c = fxCanvas(k); if (!c) return;
-        try { c.getContext('2d').clearRect(0, 0, c.width, c.height); } catch (e) {}
-      });
-      drawFx();
-    } catch (e) {}
   }
   function bindMapMode() {
     var seg = $('mapModeSeg');
@@ -815,6 +819,623 @@
       setMapMode(b.getAttribute('data-mode'), true);
     };
     setMapMode(S.mapMode, false);
+  }
+
+  // ---- 2.0.1 · 3D 地球：自绘点阵球面 ----
+  // 合规红线：这一层不接任何底图 SDK、不 fetch 任何外部资源（无 GeoJSON / 瓦片 / 边界文件）。
+  // 球面点阵由 Fibonacci 采样纯数学生成；陆地只以「点阵中哪些点落在陆地上」的一串二值位表达，
+  // 标记本身不携带也不绘制国界 / 省界 / 国名，边界一律以官方地图为准。
+  // 陆地标记由开源 SVG 地图包 @svg-maps/world（CC-BY-4.0）离线栅格化后按点阵索引量化而来，
+  // 共 20000 位，内联为 base64 常量；解码失败时退化为纯数学点阵（不画陆地）。
+  // 数据只来自应用自身的访问来源（按城市聚合），光点大小表示访问频次，
+  // 弧线为境外来源回连本机；内网 / 局域网来源不落在地球上，沿用既有「内网单独归类」口径。
+  // 陆地标记位串已抽到 map/landmask.js（NS.globeLandFlags）。
+  // 这里只负责把它铺到 Fibonacci 点阵的第 4 位上。
+  var GLOBE = {
+    dots: [], n: 3200, on: false, raf: 0, lastTs: 0, collectAt: 0, bound: false,
+    yaw: -1.99, pitch: 0.35, zoom: 1, vYaw: 0, vPitch: 0,
+    // 2.0.1：放大后可拖拽平移；panX/panY 为球心相对可用带中心的屏幕偏移
+    panX: 0, panY: 0, cx0: 0, cy0: 0, R0: 1,
+    drag: null, hits: [], zoomTimer: 0,
+    insetKey: '', insetAt: 0, insets: { l: 0, r: 0 },
+    points: [], top: [], cnIps: 0, osIps: 0, total: 0
+  };
+  (function () {
+    var M = window.IPSENSE_MAP;
+    var ga = Math.PI * (3 - Math.sqrt(5)), i, y, r, th;
+    // 掩膜缺失时 flags 为 null → 一律按海洋处理，退化为上一版均匀点阵
+    var flags = (M && M.globeLandFlags) ? M.globeLandFlags(GLOBE.n) : null;
+    for (i = 0; i < GLOBE.n; i++) {
+      y = 1 - (2 * (i + 0.5)) / GLOBE.n;
+      r = Math.sqrt(Math.max(0, 1 - y * y));
+      th = ga * i;
+      // 第 4 位 = 是否陆地。海洋点保留（很暗很小），陆地点头像更亮更大
+      // → 稀疏点阵里也能读出大陆轮廓。
+      var ld = (flags && flags[i]) ? 1 : 0;
+      GLOBE.dots.push([Math.cos(th) * r, y, Math.sin(th) * r, ld]);
+    }
+  })();
+  // 经纬度 → 单位向量；yaw 取 -lng 时该经度正对观察者
+  function globeVec(lat, lng) {
+    var la = (Number(lat) || 0) * Math.PI / 180, lo = (Number(lng) || 0) * Math.PI / 180;
+    var cl = Math.cos(la);
+    return [cl * Math.sin(lo), Math.sin(la), cl * Math.cos(lo)];
+  }
+  // 正交投影：绕 Y 轴 yaw、绕 X 轴 pitch，返回 [屏幕 x, 屏幕 y, 深度 z]（z>0 为正面）
+  function globeProj(v, cx, cy, R) {
+    var x = v[0], y = v[1], z = v[2];
+    var cy1 = Math.cos(GLOBE.yaw), sy1 = Math.sin(GLOBE.yaw);
+    var x1 = x * cy1 + z * sy1, z1 = -x * sy1 + z * cy1;
+    var cp = Math.cos(GLOBE.pitch), sp = Math.sin(GLOBE.pitch);
+    var y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;
+    return [cx + R * x1, cy - R * y2, z2];
+  }
+  // 大圆插值 + 沿法向抬升，抬升幅度随角距收敛，短弧不会鼓成回环
+  function globeArc(a, b, seg) {
+    var dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    dot = Math.max(-1, Math.min(1, dot));
+    var om = Math.acos(dot), so = Math.sin(om), out = [], i, t, k1, k2, lift;
+    if (so < 1e-6) return [a, b];
+    for (i = 0; i <= seg; i++) {
+      t = i / seg;
+      k1 = Math.sin((1 - t) * om) / so;
+      k2 = Math.sin(t * om) / so;
+      lift = 1 + 0.2 * Math.sin(Math.PI * t) * Math.min(1, om / 1.4);
+      out.push([(a[0] * k1 + b[0] * k2) * lift,
+                (a[1] * k1 + b[1] * k2) * lift,
+                (a[2] * k1 + b[2] * k2) * lift]);
+    }
+    return out;
+  }
+  // 沿已采样的弧线取参数 t∈[0,1] 处的三维点（线性插值）。
+  // 能量包与弧线本体共用同一批采样点 → 能量包必然落在弧线上，不会飞出去。
+  function globeArcAt(v, t) {
+    var n = v.length - 1;
+    if (n < 1) return v[0];
+    var f = (t < 0 ? 0 : (t > 1 ? 1 : t)) * n;
+    var i = Math.min(n - 1, Math.floor(f)), k = f - i;
+    var a = v[i], b = v[i + 1];
+    return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  }
+  // 能量包参数（与 map/energy.js 的 PULSE 同一套思路，按频率档区分）。
+  // count = 每条弧同时在跑的能量包数；len = 拖尾占弧长比例；period = 跑完一趟的毫秒数；
+  // w = 头部线宽。档位越高能量越密、越长、越快。
+  var GPULSE = {
+    1: { count: 2, len: 0.20, period: 5000, w: 1.6 },
+    2: { count: 2, len: 0.24, period: 4300, w: 1.9 },
+    3: { count: 3, len: 0.28, period: 3600, w: 2.2 },
+    4: { count: 3, len: 0.32, period: 3000, w: 2.6 },
+    5: { count: 4, len: 0.36, period: 2500, w: 3.0 }
+  };
+  var GSEG = 10;           // 每个能量包的拖尾段数
+  var GMAX_PULSES = 240;   // 单帧能量包上限，控制每帧成本
+  // ease-in：越靠近本机越快（像被吸进去）。
+  // 不用纯 t³ —— 地球弧线在屏幕上很短，t³ 会让能量包大半时间卡在起点附近看不出流动；
+  // 用「线性 + t³ 混合」保留加速感，又保证起点段也在动。
+  function gEaseIn(t) {
+    t = t < 0 ? 0 : (t > 1 ? 1 : t);
+    return 0.38 * t + 0.62 * t * t * t;
+  }
+  // 按「本图内相对连接频率」分 5 档（与 NS.assignTier 同一口径：log1p 归一），
+  // 保证任意时间范围下档位都能拉开；全部相同则统一落中档。
+  function globeTiers(list) {
+    var logs = list.map(function (b) { return Math.log1p(Math.max(0, Number(b.n) || 0)); });
+    var lo = Math.min.apply(null, logs), hi = Math.max.apply(null, logs);
+    var span = hi - lo;
+    list.forEach(function (b, i) {
+      var r = span > 1e-6 ? (logs[i] - lo) / span : 0.5;
+      b.tier = Math.max(1, Math.min(5, 1 + Math.floor(r * 5)));
+    });
+    return list;
+  }
+  // 按「范围 + 城市」聚合：城市缺失时退化到省（境内）/ 国家或地区（境外）。
+  // 坐标取组内按次数加权平均，避免离线库按 IP 做 MD5 抖动产生的假散点。
+  function globeCollect() {
+    var hs = S.hotspots || [], bins = {}, keys = [], i, h, b, key, n;
+    var cn = 0, os = 0, total = 0;
+    for (i = 0; i < hs.length; i++) {
+      h = hs[i];
+      if (h.lat == null || h.lng == null) continue;
+      if (h.scope !== 'cn' && h.scope !== 'overseas') continue;
+      n = Number(h.n) || 1;
+      total += n;
+      if (h.scope === 'cn') cn++; else os++;
+      var city = String(h.city || '').trim();
+      var prov = String(h.province || '').trim();
+      var ctry = String(h.country || '').trim();
+      var name = city || (h.scope === 'cn' ? prov : ctry);
+      if (!name) continue;
+      key = h.scope + '|' + name;
+      b = bins[key];
+      if (!b) {
+        b = bins[key] = { name: name, scope: h.scope, lat: 0, lng: 0, w: 0,
+                          n: 0, prov: '', ctry: '' };
+        keys.push(key);
+      }
+      b.lat += Number(h.lat) * n; b.lng += Number(h.lng) * n; b.w += n; b.n += n;
+      if (!b.prov && prov) b.prov = prov;
+      if (!b.ctry && ctry) b.ctry = ctry;
+    }
+    var pts = keys.map(function (k) {
+      b = bins[k];
+      return { name: b.name, scope: b.scope, lat: b.lat / b.w, lng: b.lng / b.w,
+               n: b.n, prov: b.prov, ctry: b.ctry };
+    });
+    pts.sort(function (x, y) { return y.n - x.n; });
+    globeTiers(pts);
+    GLOBE.points = pts;
+    GLOBE.top = pts.slice(0, 5);
+    GLOBE.cnIps = cn; GLOBE.osIps = os; GLOBE.total = total;
+  }
+  // 图例 / TOP5 / 底部统计只在数据变化时写 DOM，不进每帧循环
+  function globeChrome() {
+    var lg = $('globeLegend'), tp = $('globeTop'), ft = $('globeFoot'), st = $('globeStat');
+    if (lg) {
+      lg.innerHTML =
+        '<span><i class="gl-cn"></i>境内 <b>' + num(GLOBE.cnIps) + '</b></span>' +
+        '<span><i class="gl-os"></i>境外 <b>' + num(GLOBE.osIps) + '</b></span>' +
+        '<span><i class="gl-home"></i>本机</span>';
+    }
+    if (tp) {
+      tp.innerHTML = '<h4>来源 TOP 5</h4>' + (GLOBE.top.length
+        ? '<ol>' + GLOBE.top.map(function (p) {
+            return '<li>' + esc(p.name) + '<b>' + num(p.n) + '</b></li>';
+          }).join('') + '</ol>'
+        : '<div class="empty">暂无来源</div>');
+    }
+    if (ft) {
+      ft.innerHTML = '<b>' + num(GLOBE.total) + '</b><span>24h 访问次数</span>' +
+                     '<em>' + num(GLOBE.points.length) + '</em><span>来源点位</span>';
+    }
+    if (st) {
+      // 2.0.1：这条提示原先在右上角，会压住图例；改到左下角（原 #globeNote 腾出的位置），
+      // 文案同步补上「双指捏合」与屏幕缩放按钮。
+      st.textContent = '滚轮 / 双指捏合 / ＋－ 按钮缩放 · 放大后拖拽平移 · 点击光点下钻 · 双击复位';
+    }
+  }
+  // 量出左右浮层占位，让球体只在中间可用带内居中（窄屏不与 TOP5 / 统计互相压盖）。
+  // 浮层用 CSS 固定在左上 / 右下，这里按其固定宽度 + 间距取保守值，不依赖布局测量，
+  // 避免每帧 getBoundingClientRect 触发重排。
+  function globeInsets(c) {
+    var w = c.clientWidth || 600;
+    var narrow = w < 900;
+    var top = $('globeTop'), foot = $('globeFoot');
+    var tw = top ? (narrow ? 118 : 150) : 0;
+    var fw = foot ? (narrow ? 96 : 132) : 0;
+    return { l: tw ? tw + 34 : 0, r: fw ? fw + 34 : 0 };
+  }
+  // 实时量出球体几何：draw 与滚轮缩放共用，避免缓存值与实时布局不同步导致锚点漂移
+  function globeGeom() {
+    var c = $('globeCanvas');
+    var w = (c && c.clientWidth) || 600, h = (c && c.clientHeight) || 420;
+    var ins = globeInsets(c);
+    var bandW = Math.max(140, w - ins.l - ins.r);
+    var narrow = w < 900;
+    // 2.0.1：底部左下角现在放操作提示（#globeStat）与缩放按钮，底部安全带加高
+    var padT = narrow ? 42 : 13, padB = narrow ? 52 : 34;
+    var availH = Math.max(120, h - padT - padB);
+    return { cx0: ins.l + bandW / 2, cy0: padT + availH / 2,
+             R0: Math.min(bandW * 0.5, availH * 0.5), w: w, h: h };
+  }
+  function globeDraw() {
+    var c = $('globeCanvas');
+    if (!c) return;
+    var dpr = window.devicePixelRatio || 1;
+    var w = c.clientWidth || 600, h = c.clientHeight || 420;
+    var pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
+    var ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    // 球体只在左侧 TOP5 与右下统计之间的可用带内居中，窄屏不再互相压盖；
+    // 窄屏另留上下安全带，避开右上提示条与左下合规说明
+    var gm = globeGeom();
+    GLOBE.cx0 = gm.cx0; GLOBE.cy0 = gm.cy0; GLOBE.R0 = gm.R0;
+    var cx = GLOBE.cx0 + GLOBE.panX, cy = GLOBE.cy0 + GLOBE.panY;
+    var R = GLOBE.R0 * GLOBE.zoom;
+    var pts = GLOBE.points, i, j, p, a, g, rad, col, maxN;
+
+    // 球体：底色渐变 + 边缘描线
+    g = ctx.createRadialGradient(cx - R * 0.32, cy - R * 0.36, R * 0.08, cx, cy, R * 1.02);
+    g.addColorStop(0, 'rgba(40,92,150,.42)');
+    g.addColorStop(0.72, 'rgba(12,36,70,.50)');
+    g.addColorStop(1, 'rgba(6,16,34,.18)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(96,165,250,.30)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+
+    // 稀疏点阵（3200 点，与上一版一致）：陆地点头像更亮更大，海洋点很暗很小，
+    // 背面剔除 + 按深度衰减亮度。缩放后点径不再无限变大（clamp），保证点不糊成一片。
+    var ds = Math.max(2.2, Math.min(6.5, R * 0.016));
+    var dm = Math.max(1.3, Math.min(3.2, ds * 0.5));
+    for (i = 0; i < GLOBE.dots.length; i++) {
+      p = globeProj(GLOBE.dots[i], cx, cy, R);
+      if (p[2] <= 0.03) continue;
+      if (GLOBE.dots[i][3]) {
+        a = 0.40 + 0.58 * Math.pow(p[2], 1.3);
+        ctx.fillStyle = 'rgba(96,165,250,' + a.toFixed(3) + ')';
+        ctx.fillRect(p[0] - ds / 2, p[1] - ds / 2, ds, ds);
+      } else {
+        a = 0.10 + 0.16 * p[2];
+        ctx.fillStyle = 'rgba(96,165,250,' + a.toFixed(3) + ')';
+        ctx.fillRect(p[0] - dm / 2, p[1] - dm / 2, dm, dm);
+      }
+    }
+
+    var home = S.home || { lat: 22.54, lng: 114.06 };
+    var hv = globeVec(home.lat, home.lng);
+
+    // 弧线：每个来源点都回连本机（境内 / 境外都画）。
+    // ★ 以前写死 `if (pts[i].scope === 'cn') continue;` —— 境内来源只画点不画弧，
+    //   用户看到「有的点没有连线」（12-10 真机反馈）。境内用蓝色细线区分。
+    // 底线压得很暗（只表达「这里有连接」），主角是下面沿弧线涌向本机的能量包。
+    var M = window.IPSENSE_MAP || {};
+    var now = Date.now();
+    var arcs = [];
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.lineWidth = 1.1;
+    for (i = 0; i < pts.length; i++) {
+      var isCn = pts[i].scope === 'cn';
+      var av = globeArc(globeVec(pts[i].lat, pts[i].lng), hv, 28), started = false;
+      arcs.push({ v: av, tier: pts[i].tier || 3 });
+      ctx.strokeStyle = isCn ? 'rgba(74,159,224,.26)' : 'rgba(239,68,68,.20)';
+      ctx.beginPath();
+      for (j = 0; j < av.length; j++) {
+        p = globeProj(av[j], cx, cy, R);
+        if (p[2] <= 0.02) { started = false; continue; }
+        if (!started) { ctx.moveTo(p[0], p[1]); started = true; }
+        else ctx.lineTo(p[0], p[1]);
+      }
+      ctx.stroke();
+    }
+
+    // 能量包：沿弧线从来源涌向本机，ease-in 越近越快（像被吸进去）。
+    // 背面（z<=0.02）的段不画 —— 与底线同一套剔除规则，不会穿球而出。
+    var arrive = 0, pulses = [], ai, ci, P, raw, ph;
+    for (ai = 0; ai < arcs.length; ai++) {
+      P = GPULSE[arcs[ai].tier] || GPULSE[3];
+      for (ci = 0; ci < P.count; ci++) {
+        if (pulses.length >= GMAX_PULSES) break;
+        // 每条弧的每个能量包相位错开，避免全图同步
+        raw = (now / P.period) + ci / P.count + (ai * 0.6180339887) % 1;
+        ph = raw - Math.floor(raw);
+        pulses.push({ v: arcs[ai].v, tier: arcs[ai].tier, ph: ph, len: P.len, w: P.w });
+        // 接近终点时本机核心变亮（吸收闪光）
+        if (ph > 0.86) arrive = Math.max(arrive, (ph - 0.86) / 0.14);
+      }
+    }
+    // 拖尾：按档分组，每档再从最尾段到最头段逐档加亮加粗。
+    // 分组是必须的 —— 一次 stroke 只能用一个 lineWidth。
+    for (var tier = 1; tier <= 5; tier++) {
+      var grp = pulses.filter(function (x) { return x.tier === tier; });
+      if (!grp.length) continue;
+      var heat = (M.ARC_HEAT && M.ARC_HEAT[tier - 1]) || '#ef4444';
+      var wmax = (GPULSE[tier] || GPULSE[3]).w;
+      for (var seg = GSEG; seg >= 1; seg--) {
+        var u = 1 - seg / (GSEG + 1);
+        ctx.beginPath();
+        for (var k = 0; k < grp.length; k++) {
+          var pu = grp[k];
+          var head = gEaseIn(pu.ph);
+          var t0 = head - (seg / GSEG) * pu.len, t1 = head - ((seg - 1) / GSEG) * pu.len;
+          if (t1 <= 0 || t0 >= 1) continue;
+          t0 = Math.max(0, t0); t1 = Math.min(1, t1);
+          var pa = globeProj(globeArcAt(pu.v, t0), cx, cy, R);
+          var pb = globeProj(globeArcAt(pu.v, t1), cx, cy, R);
+          if (pa[2] <= 0.02 || pb[2] <= 0.02) continue;
+          ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]);
+        }
+        ctx.globalAlpha = 0.85 * u * u;
+        ctx.strokeStyle = seg <= 2 ? '#ffffff' : heat;
+        ctx.lineWidth = 0.8 + wmax * u;
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+    // 头部亮点：带辉光，一次 fill 画完
+    ctx.beginPath();
+    for (var m2 = 0; m2 < pulses.length; m2++) {
+      var q2 = pulses[m2], hd = gEaseIn(q2.ph);
+      if (hd <= 0 || hd >= 1) continue;
+      var xy = globeProj(globeArcAt(q2.v, hd), cx, cy, R);
+      if (xy[2] <= 0.02) continue;
+      var hr = 1.4 + q2.w * 0.42;
+      ctx.moveTo(xy[0] + hr, xy[1]);
+      ctx.arc(xy[0], xy[1], hr, 0, Math.PI * 2);
+    }
+    ctx.shadowColor = '#9fd8ff'; ctx.shadowBlur = 12;
+    ctx.globalAlpha = 0.96; ctx.fillStyle = '#ffffff'; ctx.fill();
+    ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+
+    // 来源光点：大小 = 访问频次（sqrt 归一），颜色区分境内 / 境外
+    // 第一遍只画光点并收集标签候选，标签放到本机点之后统一绘制，
+    // 否则后画的大光晕会盖住先画的标签文字。
+    maxN = pts.length ? pts[0].n : 1;
+    var hits = [], cands = [];
+    ctx.font = '11px sans-serif';
+    for (i = 0; i < pts.length; i++) {
+      p = globeProj(globeVec(pts[i].lat, pts[i].lng), cx, cy, R);
+      if (p[2] <= 0.03) continue;
+      rad = 2.6 + 7.5 * Math.sqrt(pts[i].n / Math.max(1, maxN));
+      col = pts[i].scope === 'cn' ? '74,159,224' : '239,68,68';
+      ctx.fillStyle = 'rgba(' + col + ',' + (0.20 + 0.45 * p[2]).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(p[0], p[1], rad + 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(' + col + ',' + (0.55 + 0.45 * p[2]).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(p[0], p[1], rad, 0, Math.PI * 2); ctx.fill();
+      hits.push({ x: p[0], y: p[1], r: rad + 5, p: pts[i] });
+      if (i < 5) {
+        cands.push({ x: p[0], y: p[1], rad: rad,
+                     text: pts[i].name + ' ' + num(pts[i].n) });
+      }
+    }
+    GLOBE.hits = hits;
+
+    // 本机：绿色点 + 白环描边 + 吸收闪光（能量包抵达时核心瞬间变亮，⛔ 不是向外扩散的雷达环）
+    p = globeProj(hv, cx, cy, R);
+    if (p[2] > 0.03) {
+      var boost = 1 + 0.9 * arrive;
+      ctx.fillStyle = 'rgba(52,211,153,' + Math.min(0.62, 0.16 * boost).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(p[0], p[1], 15, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(52,211,153,' + Math.min(0.8, 0.26 * boost).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(p[0], p[1], 8.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#34d399';
+      ctx.beginPath(); ctx.arc(p[0], p[1], 4.6, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.92)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(p[0], p[1], 4.6, 0, Math.PI * 2); ctx.stroke();
+      cands.unshift({ x: p[0], y: p[1], rad: 5, text: '本机', home: true });
+    }
+
+    // 第二遍：标签最后画，四向候选位依次避让已占矩形与画布边界
+    var placed = [];
+    for (i = 0; i < cands.length; i++) {
+      var cd = cands[i];
+      var tw = ctx.measureText(cd.text).width + 10;
+      var th = 15, gap = cd.rad + 5;
+      var slots = [
+        [cd.x + gap, cd.y - th / 2],            // 右
+        [cd.x - gap - tw, cd.y - th / 2],       // 左
+        [cd.x - tw / 2, cd.y - gap - th],       // 上
+        [cd.x - tw / 2, cd.y + gap]             // 下
+      ];
+      var rect = null;
+      for (j = 0; j < slots.length; j++) {
+        var s = slots[j];
+        var q = { x: s[0], y: s[1], w: tw, h: th };
+        if (q.x < 2 || q.y < 2 || q.x + q.w > w - 2 || q.y + q.h > h - 2) continue;
+        var clash = placed.some(function (o) {
+          return !(q.x + q.w < o.x || o.x + o.w < q.x ||
+                   q.y + q.h < o.y || o.y + o.h < q.y);
+        });
+        if (!clash) { rect = q; break; }
+      }
+      if (!rect) continue;
+      placed.push(rect);
+      ctx.fillStyle = 'rgba(7,17,34,.82)';
+      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+      ctx.fillStyle = cd.home ? '#6ee7b7' : '#e8f0fb';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(cd.text, rect.x + 5, rect.y + rect.h / 2 + 0.5);
+      ctx.textBaseline = 'alphabetic';
+    }
+  }
+  function globeTick(ts) {
+    if (!GLOBE.on) return;
+    var dt = Math.min(48, ts - (GLOBE.lastTs || ts));
+    GLOBE.lastTs = ts;
+    if (!GLOBE.drag) {
+      GLOBE.yaw += GLOBE.vYaw * dt / 16;
+      GLOBE.pitch = Math.max(-1.15, Math.min(1.15, GLOBE.pitch + GLOBE.vPitch * dt / 16));
+      GLOBE.vYaw *= 0.93; GLOBE.vPitch *= 0.93;
+      // 惯性耗尽后缓慢自转，避免画面死住
+      if (Math.abs(GLOBE.vYaw) < 0.0004 && Math.abs(GLOBE.vPitch) < 0.0004) {
+        GLOBE.yaw += 0.0018 * dt / 16;
+      }
+    }
+    if (ts - GLOBE.collectAt > 2000) {
+      GLOBE.collectAt = ts; globeCollect(); globeChrome();
+    }
+    globeDraw();
+    GLOBE.raf = requestAnimationFrame(globeTick);
+  }
+  function globeBind() {
+    if (GLOBE.bound) return;
+    var c = $('globeCanvas');
+    if (!c) return;
+    GLOBE.bound = true;
+    function chip() {
+      var el = $('globeZoom');
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'globe-zoom';
+        el.id = 'globeZoom';
+        var wrap = $('globeWrap');
+        if (wrap) wrap.appendChild(el);
+      }
+      return el;
+    }
+    function showZoom() {
+      var el = chip();
+      if (!el) return;
+      el.textContent = Math.round(GLOBE.zoom * 100) + '%';
+      el.className = 'globe-zoom show';
+      clearTimeout(GLOBE.zoomTimer);
+      GLOBE.zoomTimer = setTimeout(function () {
+        var e2 = $('globeZoom');
+        if (e2) e2.className = 'globe-zoom';
+      }, 900);
+    }
+    function pos(e) {
+      var t = (e.touches && e.touches[0]) ? e.touches[0] : e;
+      var r = c.getBoundingClientRect();
+      return [t.clientX - r.left, t.clientY - r.top];
+    }
+    // 放大到 115% 以上时左键拖拽改为平移画布（跟手），否则仍是旋转；
+    // 按住 Shift 或用右键拖拽则始终旋转，方便放大后继续换面。
+    function isPan(e) {
+      if (e.shiftKey || e.button === 2) return false;
+      return GLOBE.zoom > 1.15;
+    }
+    // 平移限幅：球心不能被拖出画布（至少留 40px 可见）
+    function clampPan() {
+      var lim = Math.max(0, globeGeom().R0 * GLOBE.zoom - 40);
+      GLOBE.panX = Math.max(-lim, Math.min(lim, GLOBE.panX));
+      GLOBE.panY = Math.max(-lim, Math.min(lim, GLOBE.panY));
+    }
+    function down(e) {
+      var p = pos(e);
+      GLOBE.drag = { x: p[0], y: p[1], moved: 0, pan: isPan(e) };
+      GLOBE.vYaw = 0; GLOBE.vPitch = 0;
+      c.className = 'globe-canvas dragging';
+      if (e.cancelable) e.preventDefault();
+    }
+    function move(e) {
+      if (!GLOBE.drag) return;
+      var p = pos(e);
+      var dx = p[0] - GLOBE.drag.x, dy = p[1] - GLOBE.drag.y;
+      GLOBE.drag.x = p[0]; GLOBE.drag.y = p[1];
+      GLOBE.drag.moved += Math.abs(dx) + Math.abs(dy);
+      if (GLOBE.drag.pan) {
+        GLOBE.panX += dx; GLOBE.panY += dy; clampPan();
+        GLOBE.vYaw = 0; GLOBE.vPitch = 0;
+      } else {
+        GLOBE.yaw += dx * 0.0055;
+        GLOBE.pitch = Math.max(-1.15, Math.min(1.15, GLOBE.pitch + dy * 0.0055));
+        GLOBE.vYaw = dx * 0.0055; GLOBE.vPitch = dy * 0.0055;
+      }
+      if (e.cancelable) e.preventDefault();
+    }
+    function up() {
+      if (!GLOBE.drag) return;
+      var moved = GLOBE.drag.moved, px = GLOBE.drag.x, py = GLOBE.drag.y;
+      GLOBE.drag = null;
+      c.className = 'globe-canvas';
+      if (moved >= 4) return;
+      // 位移极小视为点击：命中最靠近的光点后复用既有地区下钻抽屉
+      var hit = null, best = 1e9;
+      GLOBE.hits.forEach(function (q) {
+        var d = Math.sqrt((q.x - px) * (q.x - px) + (q.y - py) * (q.y - py));
+        if (d <= q.r && d < best) { best = d; hit = q; }
+      });
+      if (!hit) return;
+      var pt = hit.p, isCn = pt.scope === 'cn';
+      var region = isCn ? (pt.prov || pt.name) : (pt.ctry || pt.name);
+      try { openRegionProfile(region, isCn ? 'cn' : 'overseas'); } catch (err) {}
+    }
+    c.addEventListener('mousedown', down);
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+    c.addEventListener('touchstart', down, { passive: false });
+    window.addEventListener('touchmove', move, { passive: false });
+    window.addEventListener('touchend', up);
+    // 2.0.1：双指捏合缩放。手机浏览器没有滚轮，很多内嵌 WebView 也不给页面级
+    // 捏合手势（viewport meta 已锁 user-scalable），所以这里在 canvas 上自己算。
+    // 锚点取两指中点，与滚轮同一条锚定公式，放大时中点下的球面点保持不动。
+    var pinch = null;
+    function tdist(t) {
+      var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY;
+      return Math.sqrt(dx * dx + dy * dy);
+    }
+    function tmid(t) {
+      var r = c.getBoundingClientRect();
+      return [(t[0].clientX + t[1].clientX) / 2 - r.left,
+              (t[0].clientY + t[1].clientY) / 2 - r.top];
+    }
+    // 以画布坐标 p 为锚，把 zoom 从 oz 乘到 nz（滚轮 / 捏合 / 按钮共用）
+    function zoomAt(p, nz) {
+      var gm = globeGeom();
+      var oz = GLOBE.zoom;
+      nz = Math.max(0.6, Math.min(8, nz));
+      if (nz === oz) return;
+      var k = nz / oz;
+      var c0x = gm.cx0 + GLOBE.panX, c0y = gm.cy0 + GLOBE.panY;
+      GLOBE.panX = p[0] - (p[0] - c0x) * k - gm.cx0;
+      GLOBE.panY = p[1] - (p[1] - c0y) * k - gm.cy0;
+      GLOBE.zoom = nz;
+      // 缩放路径不夹 pan：锚点必须严格不动，夹紧会把锚点下的点推走
+    }
+    c.addEventListener('touchstart', function (e) {
+      if (!e.touches || e.touches.length < 2) return;
+      GLOBE.drag = null;                       // 两指期间不做单指旋转 / 平移
+      pinch = { d: tdist(e.touches) || 1, z: GLOBE.zoom };
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+    c.addEventListener('touchmove', function (e) {
+      if (!pinch || !e.touches || e.touches.length < 2) return;
+      var d = tdist(e.touches) || 1;
+      zoomAt(tmid(e.touches), pinch.z * (d / pinch.d));
+      showZoom();
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+    function pinchEnd(e) {
+      if (!pinch) return;
+      if (e && e.touches && e.touches.length >= 2) return;
+      pinch = null;
+    }
+    c.addEventListener('touchend', pinchEnd);
+    c.addEventListener('touchcancel', pinchEnd);
+    // 2.0.1：屏幕缩放按钮（＋ / － / 复位）。锚点取球心，方便手机上直接放大看点位。
+    var ctrl = $('globeCtrl');
+    if (ctrl) {
+      ctrl.onclick = function (e) {
+        var b = e.target;
+        while (b && b !== ctrl) {
+          if (b.getAttribute && b.getAttribute('data-gz')) break;
+          b = b.parentNode;
+        }
+        if (!b || !b.getAttribute || !b.getAttribute('data-gz')) return;
+        var act = b.getAttribute('data-gz');
+        var gm = globeGeom();
+        if (act === 'reset') {
+          GLOBE.zoom = 1; GLOBE.panX = 0; GLOBE.panY = 0;
+        } else {
+          zoomAt([gm.cx0, gm.cy0], GLOBE.zoom * (act === 'in' ? 1.35 : 0.74));
+          clampPan();
+        }
+        showZoom();
+      };
+    }
+    // 滚轮缩放以光标位置为锚：光标下的球面点保持不动，放大后不会「点跑掉」。
+    // 上限从 240% 提到 800%，来源点位足够分开，可精准点击。
+    c.addEventListener('wheel', function (e) {
+      var p = pos(e);
+      var oz = GLOBE.zoom;
+      var nz = Math.max(0.6, Math.min(8, oz * (e.deltaY < 0 ? 1.08 : 0.925)));
+      if (nz !== oz) {
+        var gm = globeGeom();
+        var k = nz / oz;
+        var c0x = gm.cx0 + GLOBE.panX, c0y = gm.cy0 + GLOBE.panY;
+        GLOBE.panX = p[0] - (p[0] - c0x) * k - gm.cx0;
+        GLOBE.panY = p[1] - (p[1] - c0y) * k - gm.cy0;
+        GLOBE.zoom = nz;
+        // 缩放路径不夹 pan：锚点必须严格不动，夹紧会把光标下的点推走
+      }
+      showZoom();
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+    // 右键拖拽用于旋转，屏蔽浏览器右键菜单
+    c.addEventListener('contextmenu', function (e) { if (e.cancelable) e.preventDefault(); });
+    // 双击复位：回到 100% 并把球心放回可用带中心
+    c.addEventListener('dblclick', function () {
+      GLOBE.zoom = 1; GLOBE.panX = 0; GLOBE.panY = 0;
+      showZoom();
+    });
+  }
+  function startGlobe() {
+    if (GLOBE.on) return;
+    GLOBE.on = true; GLOBE.lastTs = 0; GLOBE.collectAt = 0;
+    globeBind();
+    globeCollect();
+    globeChrome();
+    try { globeDraw(); } catch (e) {}
+    GLOBE.raf = requestAnimationFrame(globeTick);
+  }
+  function stopGlobe() {
+    if (!GLOBE.on) return;
+    GLOBE.on = false;
+    if (GLOBE.raf) { try { cancelAnimationFrame(GLOBE.raf); } catch (e) {} }
+    GLOBE.raf = 0;
   }
 
   // ---- 1.1.2：全球 IP 来源分布（固定全球视图） ----
@@ -838,10 +1459,8 @@
   function renderGeoLegend() {
     var el = $('geoLegend');
     if (!el) return;
-    el.innerHTML = '<span class="gl-txt">访问次数</span>' +
-      ARC_HEAT.map(function (c) {
-        return '<i class="gl-sw" style="background:' + c + '"></i>';
-      }).join('') + '<span class="gl-txt">少 → 多</span>';
+    // 气泡图用单色 + 大小编码，图例只说明「大小 = 访问量」
+    el.innerHTML = '<i class="gl-dot"></i><span class="gl-txt">气泡大小 = 访问量</span>';
   }
 
   function renderGeoDist(data) {
@@ -856,7 +1475,9 @@
       '<div><b>' + num(rs.length) + '</b><span>国家 / 地区 · 省份</span></div>' +
       '<div><b>' + num(ips) + '</b><span>独立 IP 合计</span></div>';
     $('geoStat').textContent = rs.length + ' 个国家 / 地区 · 省份 · ' + num(total) +
-      ' 次访问 · 点击气泡查看详情';
+      ' 次访问 · 悬停看数量 · 点击气泡下钻 · 滚轮缩放 / 拖拽平移 / 双击复位';
+    $('geoNote').innerHTML = '陆地轮廓为示意 · 不绘制国界与省界，边界以官方地图为准<br>' +
+      '轮廓数据 © MapSVG / @svg-maps/world（CC-BY-4.0）';
     $('rankTip').textContent = '统计与地图同为当前时间范围的境内 + 境外全部来源；' +
       '1.1.15 起境内按省细分、境外按国家 / 地区细分，同省访问不再被合并成一个「中国」气泡；' +
       '气泡按内置中心点绘制，只表达数量，不代表行政边界，' +
@@ -865,113 +1486,102 @@
     drawGeo();
   }
 
+  // 陆地掩膜与渲染全部在 map/bubbles.js（NS.BubbleMap）里，
+  // 这里只负责把数据喂进去、把点击 / 悬停接回来。
+  // 「全球分布」= 世界气泡地图（map/bubbles.js）。
+  // 呈现方式：陆地轮廓做底，单色气泡、大小 = 访问量，无连线 / 无雷达 / 不堆标签。
+  // 始终用自绘陆地掩膜，不接 SDK 底图 —— 底图越花越读不出数量。
   function drawGeo() {
-    if (S.tmapReady && S.geoMap && S.geoMarks) drawGeoMarkers();
-    else drawGeoCanvas();
-  }
-
-  function drawGeoCanvas() {
     var c = $('geoCanvas');
-    if (!c) return;
-    var dpr = window.devicePixelRatio || 1;
-    var w = c.clientWidth || 600, h = c.clientHeight || 340;
-    var pw = Math.round(w * dpr), ph = Math.round(h * dpr);
-    if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
-    var ctx = c.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    var b = WORLD_BOUNDS;   // 1.1.2：固定全球视图，不再按境内 / 全球切换
-    ctx.clearRect(0, 0, w, h);
-    var bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#0d2440'); bg.addColorStop(1, '#071326');
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
-    // 只画经纬网，不绘制任何国界 / 省界 / 海岸线
-    ctx.strokeStyle = 'rgba(80,140,200,.13)'; ctx.lineWidth = 1;
-    ctx.setLineDash([3, 5]); ctx.beginPath();
-    var step = 30, lng, lat, x, y;
-    for (lng = Math.ceil(b.lngMin / step) * step; lng <= b.lngMax; lng += step) {
-      x = proj(0, lng, b, w, h)[0]; ctx.moveTo(x, 0); ctx.lineTo(x, h);
-    }
-    for (lat = Math.ceil(b.latMin / step) * step; lat <= b.latMax; lat += step) {
-      y = proj(lat, 0, b, w, h)[1]; ctx.moveTo(0, y); ctx.lineTo(w, y);
-    }
-    ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(140,170,210,.4)'; ctx.font = '10px sans-serif';
-    ctx.fillText('全球 · 国家 / 地区中心点（含中国）', 10, 16);
-    var rs = (S.geoData && S.geoData.regions) || [];
-    var max = rs.length ? rs[0].count : 1;
-    var picks = [], labels = [];
-    rs.slice().sort(function (a, b2) { return b2.count - a.count; }).forEach(function (r) {
-      if (r.lat == null || r.lng == null) return;
-      var p = proj(r.lat, r.lng, b, w, h);
-      // 半径收窄 + 大者先画：省份中心点本就集中，过大的气泡会糊成一团
-      var rad = 5 + 15 * Math.sqrt(Math.max(0, r.count) / Math.max(1, max));
-      var col = ARC_HEAT[r.tier - 1];
-      ctx.globalAlpha = .18; ctx.fillStyle = col;
-      ctx.beginPath(); ctx.arc(p[0], p[1], rad + 5, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = .6; ctx.fillStyle = col;
-      ctx.beginPath(); ctx.arc(p[0], p[1], rad, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1; ctx.strokeStyle = col; ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.arc(p[0], p[1], rad, 0, Math.PI * 2); ctx.stroke();
-      // 气泡内直接写次数，即使外部标签被避让掉也读得到数量
-      if (rad >= 11) {
-        ctx.fillStyle = '#fff'; ctx.font = 'bold 10px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(num(r.count), p[0], p[1] + 3);
-        ctx.textAlign = 'left';
-      }
-      // 标签避让：与已绘制标签矩形相交就跳过，避免「广东省 / 安徽省」叠字
-      ctx.font = '10px sans-serif';
-      var text = r.name + ' ' + num(r.count);
-      var lx = p[0] + rad + 4, ly = p[1] + 3;
-      var rect = { x: lx, y: ly - 9, w: ctx.measureText(text).width + 4, h: 12 };
-      var clash = labels.some(function (q) {
-        return !(rect.x + rect.w < q.x || q.x + q.w < rect.x ||
-                 rect.y + rect.h < q.y || q.y + q.h < rect.y);
+    if (!c || !window.IPSENSE_MAP) return;
+    if (!S.bubbles) {
+      S.bubbles = new window.IPSENSE_MAP.BubbleMap({
+        canvas: c, bounds: window.IPSENSE_MAP.WORLD_BOUNDS
       });
-      if (!clash) {
-        labels.push(rect);
-        ctx.fillStyle = 'rgba(7,17,34,.74)';
-        ctx.fillRect(rect.x - 2, rect.y, rect.w, rect.h);
-        ctx.fillStyle = '#e8f0fb';
-        ctx.fillText(text, lx, ly);
+      bindBubbleEvents(c);
+    }
+    S.bubbles.setData((S.geoData && S.geoData.regions) || []);
+    S.bubbles.draw();
+  }
+  function bindBubbleEvents(c) {
+    function pos(e) {
+      var r = c.getBoundingClientRect();
+      return [e.clientX - r.left, e.clientY - r.top];
+    }
+    // 缩放 / 平移会重画整张陆地掩膜，合并到下一帧，避免滚轮连续触发时掉帧
+    var raf = 0;
+    function redraw() {
+      if (raf) return;
+      raf = requestAnimationFrame(function () { raf = 0; S.bubbles.draw(); });
+    }
+    var drag = null;   // {x, y, moved}：按下后的拖拽状态
+
+    c.style.cursor = 'grab';
+    // 滚轮缩放：以光标为锚点。气泡半径是固定屏幕像素，缩放只把密集的点散开
+    c.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      var p = pos(e);
+      var f = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      if (S.bubbles.zoomAt(p[0], p[1], f)) {
+        S.bubbles.setHover(null, null);
+        redraw();
       }
-      picks.push({ x: p[0], y: p[1], r: rad + 4, name: r.name,
-                   scope: r.scope || 'all' });
-    });
-    S.geoHits = picks;
-    $('geoNote').textContent = '示意坐标分布 · 不绘制国界与省界，边界以官方地图为准';
-  }
+    }, { passive: false });
 
-  function geoMarkStyles() {
-    var out = {};
-    ARC_TIER_IDS.forEach(function (t) {
-      [0, 1, 2].forEach(function (sz) {
-        var s = 18 + sz * 12;
-        out['g' + t + '_' + sz] = new SDK.MarkerStyle({
-          width: s, height: s, anchor: { x: s / 2, y: s / 2 },
-          src: markerIcon(ARC_HEAT[t - 1], s)
-        });
-      });
+    c.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0) return;
+      drag = { x: e.clientX, y: e.clientY, moved: false };
+      try { c.setPointerCapture(e.pointerId); } catch (err) { /* 老浏览器忽略 */ }
     });
-    return out;
-  }
 
-  function drawGeoMarkers() {
-    var rs = (S.geoData && S.geoData.regions) || [];
-    var max = rs.length ? rs[0].count : 1;
-    var geos = [], idx = {};
-    rs.forEach(function (r, i) {
-      if (r.lat == null || r.lng == null) return;
-      var sz = Math.min(2, Math.floor(3 * Math.sqrt(r.count / Math.max(1, max))));
-      var id = 'gr' + i;
-      geos.push({ id: id, styleId: 'g' + r.tier + '_' + sz,
-                  position: new SDK.LatLng(r.lat, r.lng) });
-      idx[id] = r;
+    c.addEventListener('pointermove', function (e) {
+      if (drag) {
+        var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        // 4px 阈值：手指 / 鼠标轻微抖动不算拖拽，否则会吃掉点击下钻
+        if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+        drag.moved = true;
+        drag.x = e.clientX; drag.y = e.clientY;
+        c.style.cursor = 'grabbing';
+        if (S.bubbles.panBy(dx, dy)) {
+          S.bubbles.setHover(null, null);
+          redraw();
+        }
+        return;
+      }
+      var p = pos(e);
+      if (S.bubbles.setHover(p[0], p[1])) {
+        c.style.cursor = S.bubbles.hover ? 'pointer' : 'grab';
+        S.bubbles.draw();
+      }
     });
-    S.geoMarkIndex = idx;
-    try { S.geoMarks.setGeometries(geos); }
-    catch (e) { console.warn('geo marks', e); }
-    $('geoNote').textContent = '底图 © ' + mapProviderName() + ' · 国界与行政区划以官方底图为准 · 气泡仅表示数量';
+
+    function endDrag(e) {
+      if (!drag) return;
+      var wasMoved = drag.moved;
+      drag = null;
+      try { c.releasePointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+      c.style.cursor = 'grab';
+      if (!wasMoved && e.type === 'pointerup') {
+        var p = pos(e), hit = S.bubbles.hitTest(p[0], p[1]);
+        if (hit && hit.data) openRegionProfile(hit.data.name, hit.data.scope || 'all');
+      }
+    }
+    c.addEventListener('pointerup', endDrag);
+    c.addEventListener('pointercancel', endDrag);
+
+    c.addEventListener('pointerleave', function () {
+      if (drag) return;
+      if (S.bubbles.setHover(null, null)) S.bubbles.draw();
+      c.style.cursor = 'grab';
+    });
+
+    // 双击复位到全球视图
+    c.addEventListener('dblclick', function (e) {
+      e.preventDefault();
+      S.bubbles.resetView();
+      S.bubbles.setHover(null, null);
+      S.bubbles.draw();
+    });
   }
 
   // 地域下钻：复用 1.0.7 的「整组 IP 来源画像」抽屉，字段与地图圆点完全一致
@@ -1069,34 +1679,113 @@
     });
     return out;
   }
+  // 2.0.0：第二级「折叠同类」。
+  // 1.1.20 的 recGroupKey 含秒级时间戳，只合并同一秒的并发请求；真实浏览器
+  // 打开一个页面会持续轮询接口，跨秒的同类请求照样把表格刷屏（截图里 09:23:40
+  // ~ 09:23:47 六行除了时间之外完全相同）。
+  // 这里在 mergeRecords 之后按「去掉时间」的键再聚一层：键相同的多行收成一行
+  // 表头（时间显示最新一条 + 区间），点「展开」才铺开原始逐条行。
+  // ⛔ 不改 recGroupKey / mergeRecords —— 历史合并口径与取证语义保持原样。
+  function recFoldKey(r) {
+    return [
+      r.ip, r.source, r.country, r.province, r.city, r.district,
+      r.scope, r.proto, r.status, r.port, r.port_src,
+      r.verdict, r.action, r._root
+    ].join('|');
+  }
+  function foldRecords(groups) {
+    var out = [], idx = {};
+    (groups || []).forEach(function (g) {
+      var k = recFoldKey(g);
+      if (!Object.prototype.hasOwnProperty.call(idx, k)) {
+        idx[k] = out.length;
+        var f = {}, key;
+        for (key in g) {
+          if (Object.prototype.hasOwnProperty.call(g, key)) f[key] = g[key];
+        }
+        f._rows = [g]; f._n = g._n;
+        f._tsMin = g.ts; f._tsMax = g.ts;
+        f._paths = {}; f._roots = {};
+        Object.keys(g._paths || {}).forEach(function (p) { f._paths[p] = 1; });
+        Object.keys(g._roots || {}).forEach(function (p) { f._roots[p] = 1; });
+        out.push(f);
+      } else {
+        var cur = out[idx[k]];
+        cur._rows.push(g);
+        cur._n += g._n;
+        if (g.ts < cur._tsMin) cur._tsMin = g.ts;
+        if (g.ts > cur._tsMax) cur._tsMax = g.ts;
+        Object.keys(g._paths || {}).forEach(function (p) { cur._paths[p] = 1; });
+        Object.keys(g._roots || {}).forEach(function (p) { cur._roots[p] = 1; });
+      }
+    });
+    out.forEach(function (f) {
+      var roots = Object.keys(f._roots);
+      f._root = roots.length === 1 ? roots[0] :
+        (roots.length ? roots[0] + ' 等' : '—');
+      f._pathN = Object.keys(f._paths).length;
+    });
+    return out;
+  }
+  function recRowHtml(r, cls, timeHtml, extraSub) {
+    var loc = [r.country, r.province, r.city, r.district].filter(function (x) { return x && x !== '0'; }).join(' · ') || '—';
+    var act = esc(r.action || VERDICT_NAME[r.verdict] || '记录');
+    var sub = '<span class="act-sub">' + esc(r._root) + ' · ' +
+      (r._n > 1 ? (r._n + ' 个请求已合并（' + r._pathN + ' 条路径）') :
+        (r._pathN + ' 条路径')) +
+      ' · 点行看路径明细</span>' + (extraSub || '');
+    return '<tr class="' + (cls || '') + '" data-ip="' + esc(r.ip) + '">' +
+      '<td>' + (timeHtml || tm(r.ts)) + '</td>' +
+      '<td>' + esc(SRC_NAME[r.source] || r.source) + '</td>' +
+      '<td><span class="ip">' + esc(r.ip) + '</span></td>' +
+      '<td>' + esc(loc) + '</td>' +
+      '<td><span class="badge ' + esc(r.scope) + '">' + esc(SCOPE_NAME[r.scope] || '未知') + '</span></td>' +
+      '<td>' + protoChip(r.proto) + (r.status ? ' <small style="color:var(--dim)">' + r.status + '</small>' : '') + '</td>' +
+      '<td title="' + esc(portHint(r.port_src)) + '">' + portLabel(r.port, r.source, r.port_src) + '</td>' +
+      '<td><span class="badge ' + esc(r.verdict) + '">' + esc(VERDICT_NAME[r.verdict] || '记录') + '</span></td>' +
+      '<td title="点击查看该 IP 的路径明细"><span class="act-main">' + act + '</span>' + sub + '</td></tr>';
+  }
   function renderRecords(data) {
     var body = $('recBody');
     var groups = [];
+    var folded = [];
+    S.recData = data;  // 2.0.0：展开/收起与开关切换需要原地重渲染
     if (!data.rows || !data.rows.length) {
       body.innerHTML = '<tr><td colspan="9" class="empty">没有匹配的记录</td></tr>';
     } else {
       groups = mergeRecords(data.rows);
-      body.innerHTML = groups.map(function (r) {
-        var loc = [r.country, r.province, r.city, r.district].filter(function (x) { return x && x !== '0'; }).join(' · ') || '—';
-        var act = esc(r.action || VERDICT_NAME[r.verdict] || '记录');
-        var sub = '<span class="act-sub">' + esc(r._root) + ' · ' +
-          (r._n > 1 ? (r._n + ' 个请求已合并（' + r._pathN + ' 条路径）') :
-            (r._pathN + ' 条路径')) +
-          ' · 点行看路径明细</span>';
-        return '<tr data-ip="' + esc(r.ip) + '">' +
-          '<td>' + tm(r.ts) + '</td>' +
-          '<td>' + esc(SRC_NAME[r.source] || r.source) + '</td>' +
-          '<td><span class="ip">' + esc(r.ip) + '</span></td>' +
-          '<td>' + esc(loc) + '</td>' +
-          '<td><span class="badge ' + esc(r.scope) + '">' + esc(SCOPE_NAME[r.scope] || '未知') + '</span></td>' +
-          '<td>' + protoChip(r.proto) + (r.status ? ' <small style="color:var(--dim)">' + r.status + '</small>' : '') + '</td>' +
-          '<td title="' + esc(portHint(r.port_src)) + '">' + portLabel(r.port, r.source, r.port_src) + '</td>' +
-          '<td><span class="badge ' + esc(r.verdict) + '">' + esc(VERDICT_NAME[r.verdict] || '记录') + '</span></td>' +
-          '<td title="点击查看该 IP 的路径明细"><span class="act-main">' + act + '</span>' + sub + '</td></tr>';
-      }).join('');
+      // 2.0.0：默认开启「折叠同类」，把跨秒重复的同类记录收成一行表头。
+      folded = S.recFold ? foldRecords(groups) : groups.map(function (g) {
+        var f = {}, key;
+        for (key in g) {
+          if (Object.prototype.hasOwnProperty.call(g, key)) f[key] = g[key];
+        }
+        f._rows = [g]; f._tsMin = g.ts; f._tsMax = g.ts;
+        return f;
+      });
+      var html = [];
+      folded.forEach(function (f, i) {
+        if (f._rows.length < 2) { html.push(recRowHtml(f._rows[0], '')); return; }
+        var open = !!S.recOpen[i];
+        // 表头时间：主行仍是最新一条，副行给区间。终点只留时分秒，避免和主行重复日期
+        var tEnd = tm(f._tsMax);
+        var timeHtml = tEnd + '<span class="fold-range">' + tm(f._tsMin) + ' → ' +
+          tEnd.slice(-8) + '</span>';
+        var extra = '<span class="act-sub">同类 ' + f._rows.length + ' 行已折叠 · 共 ' +
+          num(f._n) + ' 个请求</span>' +
+          '<button type="button" class="fold-btn" data-fold="' + i + '">' +
+          (open ? '收起' : '展开 ' + f._rows.length + ' 行') + '</button>';
+        html.push(recRowHtml(f, 'fold-head', timeHtml, extra));
+        if (open) {
+          f._rows.forEach(function (r) { html.push(recRowHtml(r, 'fold-sub')); });
+        }
+      });
+      body.innerHTML = html.join('');
     }
     $('recTotal').textContent = '共 ' + num(data.total) + ' 条' +
-      (groups.length ? ' · 本页合并为 ' + groups.length + ' 行' : '');
+      (groups.length ? ' · 本页合并为 ' + groups.length + ' 行' : '') +
+      (S.recFold && folded.length && folded.length < groups.length
+        ? ' · 折叠为 ' + folded.length + ' 行' : '');
     var pages = Math.max(1, Math.ceil(data.total / data.size));
     $('recPage').textContent = data.page + ' / ' + pages;
     $('btnPrev').disabled = data.page <= 1;
@@ -1104,43 +1793,13 @@
   }
 
   // ==================================================================
-  // 1.1.8 地图引擎适配层
+  // 地图服务商与配置（引擎适配层在 map/engine.js）
   // ------------------------------------------------------------------
-  // 把四家 SDK 统一包装成「形状与 TMap.* 完全一致」的 SDK 对象，于是
-  // drawTMaps / syncGeos / bindMarkerEvents / geoMarkStyles 等整套弧线、
-  // 圆点、增量同步与点击事件逻辑零改动即可复用到任意一家底图上。
   // 合规：只内置腾讯 / 高德 / 百度 / 天地图四家，KEY 全部由用户自行申请，
   // 代码里不含任何有效密钥；国界与行政区划一律以官方底图为准。
+  // 2.0 起底图 SDK 只负责「画底图 + 经纬度→像素」，弧线与动效在 canvas 叠加层。
   // ==================================================================
-  var SDK = null;   // 当前引擎的 TMap 兼容对象
-  var BUILTIN_PROVIDERS = [
-    { id: 'tencent', name: '腾讯地图 GL JS', engine: 'tmap',
-      sdk: 'https://map.qq.com/api/gljs?v=1.exp&key={key}',
-      apply_url: 'https://lbs.qq.com/dev/console/application/mine',
-      apply_text: '腾讯位置服务控制台', coord: 'GCJ-02', key_label: 'key',
-      key_placeholder: '请到腾讯位置服务开放平台申请自己的 key 并替换此占位符',
-      note: '需勾选「WebGL JavaScript GL」产品，并配置 Referer 白名单。', builtin: true },
-    { id: 'amap', name: '高德地图 JS API 2.0', engine: 'amap',
-      sdk: 'https://webapi.amap.com/maps?v=2.0&key={key}',
-      apply_url: 'https://console.amap.com/dev/key/app',
-      apply_text: '高德开放平台控制台', coord: 'GCJ-02', key_label: 'key',
-      key_placeholder: '请到高德开放平台申请自己的 key 并替换此占位符',
-      note: '需创建「Web端 (JS API)」Key，并配置域名白名单。', builtin: true },
-    { id: 'baidu', name: '百度地图 GL v1.0', engine: 'bmapgl',
-      sdk: 'https://api.map.baidu.com/api?type=webgl&v=1.0&ak={key}&callback={callback}',
-      apply_url: 'https://lbsyun.baidu.com/apiconsole/key',
-      apply_text: '百度地图开放平台控制台', coord: 'BD-09（自动转换）', key_label: 'ak',
-      key_placeholder: '请到百度地图开放平台申请自己的 ak 并替换此占位符',
-      note: '需创建「浏览器端」AK 并配置 Referer 白名单；坐标自动由 GCJ-02 转 BD-09。', builtin: true },
-    { id: 'tianditu', name: '天地图 4.0', engine: 'tianditu',
-      sdk: 'https://api.tianditu.gov.cn/api?v=4.0&tk={key}',
-      apply_url: 'https://console.tianditu.gov.cn/apikey',
-      apply_text: '天地图开发平台', coord: 'CGCS2000 / EPSG:4326', key_label: 'tk',
-      key_placeholder: '请到天地图开发平台申请自己的 tk 并替换此占位符',
-      note: '需申请「浏览器端」key（tk）；底图瓦片由官方服务提供。', builtin: true }
-  ];
-  var MAP_ENGINE_IDS = { tmap: 1, amap: 1, bmapgl: 1, tianditu: 1 };
-
+  var BUILTIN_PROVIDERS = (window.IPSENSE_MAP && window.IPSENSE_MAP.PROVIDERS) || [];
   function mapCustomList() { return S.mapCustom || S.cfg.map_custom || []; }
   function mapProviders() { return BUILTIN_PROVIDERS.concat(mapCustomList()); }
   function providerById(pid) {
@@ -1165,7 +1824,11 @@
       String(k).indexOf('替换此占位符') < 0 && String(k).indexOf('填写') !== 0;
   }
   function mapIsConfigured(pid) { return keyLooksReal(providerKey(pid || S.mapProvider)); }
-  function mapEngineOf(p) { return MAP_ENGINES[p.engine] || MAP_ENGINES.tmap; }
+  // 引擎适配层在 map/engine.js（NS.engineOf / NS.loadSdk / NS.projectorFor）
+  function engLabel(id) {
+    var M = window.IPSENSE_MAP;
+    return (M && M.engineOf(id)) ? M.engineOf(id).label : '合规底图';
+  }
   function mapProviderName() {
     var p = providerById(S.mapProvider);
     return p.name || '合规底图';
@@ -1191,362 +1854,7 @@
     return m ? m[1] : '地图服务';
   }
 
-  // ---- 坐标系转换：应用内坐标恒为 GCJ-02，按引擎转换后再交给 SDK ----
-  function gcjToBd(lat, lng) {
-    var x = lng, y = lat;
-    var z = Math.sqrt(x * x + y * y) + 0.00002 * Math.sin(y * Math.PI * 3000.0 / 180.0);
-    var th = Math.atan2(y, x) + 0.000003 * Math.cos(x * Math.PI * 3000.0 / 180.0);
-    return { lat: z * Math.sin(th) + 0.006, lng: z * Math.cos(th) + 0.0065 };
-  }
-  function _tLat(x, y) {
-    var r = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
-    r += (20.0 * Math.sin(6.0 * x * Math.PI) + 20.0 * Math.sin(2.0 * x * Math.PI)) * 2.0 / 3.0;
-    r += (20.0 * Math.sin(y * Math.PI) + 40.0 * Math.sin(y / 3.0 * Math.PI)) * 2.0 / 3.0;
-    r += (160.0 * Math.sin(y / 12.0 * Math.PI) + 320 * Math.sin(y * Math.PI / 30.0)) * 2.0 / 3.0;
-    return r;
-  }
-  function _tLon(x, y) {
-    var r = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
-    r += (20.0 * Math.sin(6.0 * x * Math.PI) + 20.0 * Math.sin(2.0 * x * Math.PI)) * 2.0 / 3.0;
-    r += (20.0 * Math.sin(x * Math.PI) + 40.0 * Math.sin(x / 3.0 * Math.PI)) * 2.0 / 3.0;
-    r += (150.0 * Math.sin(x / 12.0 * Math.PI) + 300.0 * Math.sin(x / 30.0 * Math.PI)) * 2.0 / 3.0;
-    return r;
-  }
-  function gcjToWgs(lat, lng) {
-    var a = 6378245.0, ee = 0.00669342162296594323;
-    var dLat = _tLat(lng - 105.0, lat - 35.0), dLon = _tLon(lng - 105.0, lat - 35.0);
-    var rad = lat / 180.0 * Math.PI, magic = 1 - ee * Math.sin(rad) * Math.sin(rad);
-    var sq = Math.sqrt(magic);
-    dLat = (dLat * 180.0) / ((a * (1 - ee)) / (magic * sq) * Math.PI);
-    dLon = (dLon * 180.0) / (a / sq * Math.cos(rad) * Math.PI);
-    return { lat: lat - dLat, lng: lng - dLon };
-  }
-
-  // ---- 通用经纬度对象：getLat/getLng 与 TMap.LatLng 保持同形状 ----
-  function LatLngBox(lat, lng) { this.lat = Number(lat) || 0; this.lng = Number(lng) || 0; }
-  LatLngBox.prototype.getLat = function () { return this.lat; };
-  LatLngBox.prototype.getLng = function () { return this.lng; };
-  function laOf(ll) { return typeof ll.getLat === 'function' ? ll.getLat() : ll.lat; }
-  function lnOf(ll) { return typeof ll.getLng === 'function' ? ll.getLng() : ll.lng; }
-  function nativeOf(v) { return v && v._m ? v._m : v; }
-
-  // ---- MapView：把各引擎原生地图包装出统一 destroy/resize/setScrollable ----
-  function MapView(eng, m) { this._eng = eng; this._m = m; }
-  MapView.prototype.destroy = function () { try { this._eng.destroyMap(this._m); } catch (e) {} };
-  MapView.prototype.resize = function () { try { this._eng.resizeMap(this._m); } catch (e) {} };
-  MapView.prototype.setScrollable = function (on) {
-    try { this._eng.setScrollable(this._m, !!on); } catch (e) {}
-  };
-
-  // ---- GeoLayer：复刻 TMap.MultiPolyline / MultiMarker 的几何接口 ----
-  // add / updateGeometries / remove / setGeometries / getGeometries / on
-  function GeoLayer(eng, native, kind, styles) {
-    this._eng = eng; this._native = native; this._kind = kind;
-    this._styles = styles || {}; this._items = {}; this._handlers = {};
-  }
-  GeoLayer.prototype.on = function (t, fn) {
-    (this._handlers[t] = this._handlers[t] || []).push(fn); return this;
-  };
-  GeoLayer.prototype._emit = function (t, id, geo) {
-    var ll = this._kind === 'mark' ? geo.position : (geo.paths && geo.paths[0]);
-    var lat = ll ? laOf(ll) : 0, lng = ll ? lnOf(ll) : 0;
-    var pos = { lat: lat, lng: lng };
-    var evt = {
-      geometry: { id: id, properties: geo.properties || { markId: id }, position: pos },
-      target: { id: id, position: pos },
-      latLng: pos
-    };
-    var hs = this._handlers[t] || [];
-    for (var i = 0; i < hs.length; i++) { try { hs[i](evt); } catch (e) {} }
-  };
-  GeoLayer.prototype._removeOne = function (id) {
-    var it = this._items[id];
-    if (!it) return;
-    try { this._eng.removeOv(this._native, it.ov); } catch (e) {}
-    delete this._items[id];
-  };
-  GeoLayer.prototype._addOne = function (geo) {
-    if (!geo || geo.id == null) return;
-    this._removeOne(geo.id);
-    var st = this._styles[geo.styleId] || {};
-    var ov = this._kind === 'line'
-      ? this._eng.makeLine(this._native, geo, st)
-      : this._eng.makeMark(this._native, geo, st);
-    if (!ov) return;
-    try { this._eng.addOv(this._native, ov); } catch (e) { return; }
-    var self = this, id = String(geo.id);
-    this._eng.onOv(ov, 'click', function () { self._emit('click', id, geo); });
-    this._eng.onOv(ov, 'mousemove', function () { self._emit('mousemove', id, geo); });
-    this._items[id] = { geo: geo, ov: ov };
-  };
-  GeoLayer.prototype.setGeometries = function (list) {
-    var self = this;
-    Object.keys(this._items).forEach(function (id) { self._removeOne(id); });
-    (list || []).forEach(function (g) { self._addOne(g); });
-  };
-  GeoLayer.prototype.add = function (list) {
-    var self = this; (list || []).forEach(function (g) { self._addOne(g); });
-  };
-  GeoLayer.prototype.updateGeometries = function (list) { this.add(list); };
-  GeoLayer.prototype.remove = function (ids) {
-    var self = this; (ids || []).forEach(function (id) { self._removeOne(String(id)); });
-  };
-  GeoLayer.prototype.getGeometries = function () {
-    var self = this;
-    return Object.keys(this._items).map(function (id) { return self._items[id].geo; });
-  };
-  GeoLayer.prototype.destroy = function () { this.setGeometries([]); };
-
-  // ---- 四家引擎：只声明官方 SDK 的调用形状，不含任何密钥 ----
-  function linePoints(eng, geo) {
-    return (geo.paths || []).map(function (p) {
-      var c = eng.coord(laOf(p), lnOf(p));
-      return { lat: c.lat, lng: c.lng };
-    });
-  }
-  function markPoint(eng, geo) {
-    var c = eng.coord(laOf(geo.position), lnOf(geo.position));
-    return { lat: c.lat, lng: c.lng };
-  }
-  var MAP_ENGINES = {
-    tmap: {
-      ns: 'TMap', label: '腾讯地图 GL JS',
-      coord: function (lat, lng) { return { lat: lat, lng: lng }; },
-      ready: function () { return !!(window.TMap && typeof window.TMap.Map === 'function'); },
-      load: function (p, k, done, fail) { loadMapSdk(p, k, done, fail); },
-      // 腾讯 SDK 原生就是 TMap.* 形状，直接复用，无需包装
-      // 2.0.0 B4：GL JS 官方投影 projectToContainer(LatLng) -> Point
-      project: function (m, lat, lng) {
-        var p = m.projectToContainer(new window.TMap.LatLng(lat, lng));
-        return { x: p.getX ? p.getX() : p.x, y: p.getY ? p.getY() : p.y };
-      },
-      // 2.0.0 B5：卫星底图（腾讯 GL JS 官方 SDK，合规链路内）
-      // 只调用官方 setBaseMap，不拉裸瓦片、不改底图、不自绘边界；
-      // 版权 / 审图号由官方底图承载，应用不隐藏、不裁剪。
-      setBaseMap: function (m, mode) {
-        if (!m || typeof m.setBaseMap !== 'function') return false;
-        m.setBaseMap(mode === 'satellite'
-          ? { type: 'satellite', features: ['base'] }
-          : { type: 'vector' });
-        return true;
-      },
-      build: function () { return window.TMap; }
-    },
-    amap: {
-      ns: 'AMap', label: '高德地图 JS API 2.0',
-      coord: function (lat, lng) { return { lat: lat, lng: lng }; },
-      ready: function () { return !!(window.AMap && typeof window.AMap.Map === 'function'); },
-      load: function (p, k, done, fail) { loadMapSdk(p, k, done, fail); },
-      createMap: function (N, el, lat, lng, zoom) {
-        return new N.Map(el, { zoom: zoom, center: [lng, lat], viewMode: '2D', resizeEnable: true });
-      },
-      destroyMap: function (m) { if (m.destroy) m.destroy(); },
-      resizeMap: function (m) { if (m.resize) m.resize(); },
-      setScrollable: function (m, on) {
-        if (m.setStatus) m.setStatus({ zoomEnable: on, scrollWheel: on, doubleClickZoom: on });
-      },
-      addOv: function (m, ov) { m.add(ov); },
-      removeOv: function (m, ov) { m.remove(ov); },
-      onOv: function (ov, t, fn) { if (ov.on) ov.on(t, fn); },
-      makeLine: function (m, geo, st) {
-        var N = window.AMap, path = linePoints(MAP_ENGINES.amap, geo).map(function (c) { return [c.lng, c.lat]; });
-        return new N.Polyline({ path: path, strokeColor: st.color || '#5cc3dd',
-          strokeWeight: st.width || 2, strokeOpacity: 1, lineCap: 'round', bubble: true });
-      },
-      makeMark: function (m, geo, st) {
-        var N = window.AMap, c = markPoint(MAP_ENGINES.amap, geo);
-        var w = st.width || 14, h = st.height || 14;
-        return new N.Marker({ position: [c.lng, c.lat], anchor: 'center', cursor: 'pointer',
-          icon: new N.Icon({ image: st.src, size: new N.Size(w, h), imageSize: new N.Size(w, h) }) });
-      },
-      // 2.0.0 B4：lngLatToContainer([lng,lat]) -> Pixel
-      project: function (m, lat, lng) {
-        var p = m.lngLatToContainer([lng, lat]);
-        return { x: p.getX ? p.getX() : p.x, y: p.getY ? p.getY() : p.y };
-      },
-      build: function () { return buildAdapter(MAP_ENGINES.amap); }
-    },
-    bmapgl: {
-      ns: 'BMapGL', label: '百度地图 GL v1.0',
-      coord: function (lat, lng) { return gcjToBd(lat, lng); },
-      ready: function () { return !!(window.BMapGL && typeof window.BMapGL.Map === 'function'); },
-      load: function (p, k, done, fail) { loadMapSdk(p, k, done, fail); },
-      createMap: function (N, el, lat, lng, zoom) {
-        var m = new N.Map(el);
-        m.centerAndZoom(new N.Point(lng, lat), zoom);
-        return m;
-      },
-      destroyMap: function (m) {
-        try { m.clearOverlays(); } catch (e) {}
-        try { if (m.destroy) m.destroy(); } catch (e) {}
-      },
-      resizeMap: function (m) { try { if (m.resize) m.resize(); } catch (e) {} },
-      setScrollable: function (m, on) {
-        if (on) { if (m.enableScrollWheelZoom) m.enableScrollWheelZoom(); }
-        else if (m.disableScrollWheelZoom) m.disableScrollWheelZoom();
-      },
-      addOv: function (m, ov) { m.addOverlay(ov); },
-      removeOv: function (m, ov) { m.removeOverlay(ov); },
-      onOv: function (ov, t, fn) { if (ov.addEventListener) ov.addEventListener(t, fn); },
-      makeLine: function (m, geo, st) {
-        var N = window.BMapGL, e = MAP_ENGINES.bmapgl;
-        var pts = linePoints(e, geo).map(function (c) { return new N.Point(c.lng, c.lat); });
-        return new N.Polyline(pts, { strokeColor: st.color || '#5cc3dd',
-          strokeWeight: st.width || 2, strokeOpacity: 1 });
-      },
-      makeMark: function (m, geo, st) {
-        var N = window.BMapGL, c = markPoint(MAP_ENGINES.bmapgl, geo);
-        var w = st.width || 14, h = st.height || 14;
-        return new N.Marker(new N.Point(c.lng, c.lat),
-          { icon: new N.Icon(st.src, new N.Size(w, h), { anchor: new N.Size(w / 2, h / 2) }) });
-      },
-      // 2.0.0 B4：GCJ-02 -> BD-09 后 pointToPixel(Point) -> Pixel
-      project: function (m, lat, lng) {
-        var c = gcjToBd(lat, lng);
-        var p = m.pointToPixel(new window.BMapGL.Point(c.lng, c.lat));
-        return { x: p.x, y: p.y };
-      },
-      build: function () { return buildAdapter(MAP_ENGINES.bmapgl); }
-    },
-    tianditu: {
-      ns: 'T', label: '天地图 4.0',
-      coord: function (lat, lng) { return gcjToWgs(lat, lng); },
-      ready: function () { return !!(window.T && typeof window.T.Map === 'function'); },
-      load: function (p, k, done, fail) { loadMapSdk(p, k, done, fail); },
-      createMap: function (N, el, lat, lng, zoom) {
-        var m = new N.Map(el, { projection: 'EPSG:4326' });
-        m.centerAndZoom(new N.LngLat(lng, lat), zoom);
-        return m;
-      },
-      destroyMap: function (m) { try { m.clearOverLays(); } catch (e) {} },
-      resizeMap: function (m) { try { if (m.checkResize) m.checkResize(); } catch (e) {} },
-      setScrollable: function (m, on) {
-        if (on) { if (m.enableScrollWheelZoom) m.enableScrollWheelZoom(); }
-        else if (m.disableScrollWheelZoom) m.disableScrollWheelZoom();
-      },
-      addOv: function (m, ov) { m.addOverLay(ov); },
-      removeOv: function (m, ov) { m.removeOverLay(ov); },
-      onOv: function (ov, t, fn) { if (ov.addEventListener) ov.addEventListener(t, fn); },
-      makeLine: function (m, geo, st) {
-        var N = window.T, e = MAP_ENGINES.tianditu;
-        var pts = linePoints(e, geo).map(function (c) { return new N.LngLat(c.lng, c.lat); });
-        return new N.Polyline(pts, { color: st.color || '#5cc3dd',
-          weight: st.width || 2, opacity: 1 });
-      },
-      makeMark: function (m, geo, st) {
-        var N = window.T, c = markPoint(MAP_ENGINES.tianditu, geo);
-        var w = st.width || 14, h = st.height || 14;
-        return new N.Marker(new N.LngLat(c.lng, c.lat),
-          { icon: new N.Icon({ iconUrl: st.src, iconSize: new N.Point(w, h),
-            iconAnchor: new N.Point(w / 2, h / 2) }) });
-      },
-      // 2.0.0 B4：GCJ-02 -> CGCS2000 后 lngLatToContainer(LngLat) -> Point
-      project: function (m, lat, lng) {
-        var c = gcjToWgs(lat, lng);
-        var p = m.lngLatToContainer(new window.T.LngLat(c.lng, c.lat));
-        return { x: p.x, y: p.y };
-      },
-      build: function () { return buildAdapter(MAP_ENGINES.tianditu); }
-    }
-  };
-
-  // 把非腾讯引擎包装成 TMap 兼容对象（Map / LatLng / MultiPolyline /
-  // MultiMarker / PolylineStyle / MarkerStyle 六件套）
-  function buildAdapter(eng) {
-    var N = window[eng.ns];
-    function LatLng(lat, lng) { return new LatLngBox(lat, lng); }
-    function Map(el, opts) {
-      opts = opts || {};
-      var c = eng.coord(laOf(opts.center || new LatLngBox(26, 10)),
-                        lnOf(opts.center || new LatLngBox(26, 10)));
-      return new MapView(eng, eng.createMap(N, el, c.lat, c.lng, opts.zoom || 2));
-    }
-    function PolylineStyle(o) {
-      this.color = (o && o.color) || '#5cc3dd'; this.width = (o && o.width) || 2;
-      this.borderWidth = (o && o.borderWidth) || 0; this.lineCap = (o && o.lineCap) || 'round';
-    }
-    function MarkerStyle(o) {
-      this.width = (o && o.width) || 14; this.height = (o && o.height) || 14;
-      this.anchor = (o && o.anchor) || { x: 7, y: 7 }; this.src = (o && o.src) || '';
-    }
-    function MultiPolyline(o) {
-      var g = new GeoLayer(eng, nativeOf(o.map), 'line', o.styles || {});
-      if (o.geometries && o.geometries.length) g.setGeometries(o.geometries);
-      return g;
-    }
-    function MultiMarker(o) {
-      var g = new GeoLayer(eng, nativeOf(o.map), 'mark', o.styles || {});
-      if (o.geometries && o.geometries.length) g.setGeometries(o.geometries);
-      return g;
-    }
-    return { Map: Map, LatLng: LatLng, MultiPolyline: MultiPolyline,
-             MultiMarker: MultiMarker, PolylineStyle: PolylineStyle, MarkerStyle: MarkerStyle };
-  }
-
-  // 1.1.15：按服务商给出可执行的失败原因。高德 KEY 无效 / 未绑定 Web 端 /
-  // 白名单不含本站时，服务端返回的是 text/plain 的 console.log 文本而不是 JS，
-  // 浏览器触发 script.onerror 或「AMap 未创建」；旧文案只说「请确认能访问域名」，
-  // 用户会误以为是网络问题，反复换 KEY 也定位不到。
-  function sdkFailHint(p, kind) {
-    var host = urlHost(mapSdkUrl(p, providerKey(p.id), 'x'));
-    if (p.engine === 'amap') {
-      return kind === 'net'
-        ? '高德 SDK 加载失败（' + host + '）：请确认能访问 webapi.amap.com，' +
-          '并检查浏览器扩展 / 路由器是否拦截了该域名。'
-        : '高德 SDK 未就绪：KEY 无效、未绑定「Web 端 (JS API)」、' +
-          '域名白名单不含本站，或未配置安全密钥 jscode，都会让服务端返回纯文本而不创建 AMap。' +
-          '请到高德控制台核对以上四项后重试（正确域名为 ' + host + '）。';
-    }
-    return kind === 'net'
-      ? 'SDK 加载失败：请确认能访问 ' + host
-      : 'SDK 已下载但未就绪：请检查 KEY 与域名 / Referer 白名单，' +
-        '或确认浏览器扩展没有拦截 ' + host;
-  }
-  function pollMapReady(p, eng, done, fail) {
-    var tries = 0;
-    (function wait() {
-      if (eng.ready()) { done(); return; }
-      if (tries++ < 40) { setTimeout(wait, 100); return; }
-      fail(sdkFailHint(p, 'ready'));
-    })();
-  }
-  function loadMapScript(url, onload, onerror) {
-    var old = document.getElementById('tmapSdk');
-    if (old && old.parentNode) old.parentNode.removeChild(old);
-    var s = document.createElement('script');
-    s.id = 'tmapSdk'; s.src = url; s.onload = onload; s.onerror = onerror;
-    document.head.appendChild(s);
-  }
-  function loadMapSdk(p, key, done, fail) {
-    var eng = mapEngineOf(p), cb = '__ipsenseMapReady__';
-    var url = mapSdkUrl(p, key, cb), fired = false;
-    function once() { if (fired) return; fired = true; pollMapReady(p, eng, done, fail); }
-    if (eng.ready()) { done(); return; }
-    setMapState('loading');
-    if (p.engine === 'bmapgl') window[cb] = once;
-    loadMapScript(url, function () {
-      if (p.engine === 'bmapgl') setTimeout(once, 60);
-      else once();
-    }, function () { fail(sdkFailHint(p, 'net')); });
-    setTimeout(function () {
-      if (!S.tmapReady && S.tmapState === 'loading') {
-        fail(sdkFailHint(p, 'ready'));
-      }
-    }, 12000);
-  }
-
-  // ---- 地图：合规底图（四家引擎统一适配，用户自配 key） ----
-  function markerIcon(color, size) {
-    var s = size || 16, r = s / 2;
-    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + s + '" height="' + s +
-      '" viewBox="0 0 ' + s + ' ' + s + '">' +
-      '<circle cx="' + r + '" cy="' + r + '" r="' + (r - 1) + '" fill="' + color + '" fill-opacity="0.16"/>' +
-      '<circle cx="' + r + '" cy="' + r + '" r="' + (r * 0.58).toFixed(1) + '" fill="' + color + '" fill-opacity="0.34"/>' +
-      '<circle cx="' + r + '" cy="' + r + '" r="' + (r * 0.30).toFixed(1) + '" fill="' + color + '"/>' +
-      '<circle cx="' + r + '" cy="' + r + '" r="' + (r * 0.13).toFixed(1) + '" fill="#ffffff"/>' +
-      '</svg>';
-    return 'data:image/svg+xml,' + encodeURIComponent(svg);
-  }
+  // 坐标系转换与四家引擎的调用形状都在 map/engine.js。
   // ---- 弧线几何 ----
   // 1.0.4 的画法缺陷：弯曲高度设了 1.2° 硬下限，但境内来源是「省中心 + ±0.6° 抖动」，
   // 距本机常只有 0.1~1°，于是每条短线都鼓出比自身还大的回环并互相打结。
@@ -1556,6 +1864,9 @@
   // 相对归一保证 1h / 30d 等任意时间范围下颜色都能拉开：最高频必为红、最低频必为青；
   // 全部来源频率相同时统一落中档，避免整张图全红或全青。
   function assignHeat(list) {
+    var M = window.IPSENSE_MAP;
+    // 2.0：分档逻辑的唯一实现在 map/core.js（NS.assignTier），这里只转发。
+    if (M && M.assignTier) return M.assignTier(list, 'n');
     if (!list || !list.length) return list;
     var logs = list.map(function (b) {
       return Math.log1p(Math.max(0, Number(b.n) || 0));
@@ -1570,150 +1881,17 @@
     });
     return list;
   }
-  function geoDist(a, b) {
-    var dLng = b.lng - a.lng;
-    if (dLng > 180) dLng -= 360;
-    else if (dLng < -180) dLng += 360;
-    var dLat = b.lat - a.lat;
-    var k = Math.max(0.35, Math.cos((a.lat + b.lat) / 2 * Math.PI / 180));
-    var vx = dLng * k;
-    return { dLng: dLng, dLat: dLat, k: k, vx: vx, vy: dLat,
-             dist: Math.max(0.001, Math.sqrt(vx * vx + dLat * dLat)) };
-  }
-  function arcControl(from, to, scope) {
-    var d = geoDist(from, to);
-    var bend = Math.max(0.04, Math.min(0.28, S.arcBend));
-    var cap = scope === 'overseas' ? 20 : 3.5;
-    var h = Math.min(cap, d.dist * bend * (scope === 'overseas' ? 1.35 : 1));
-    // 1.1.15：同省 / 同城短弧给一个很小的可见弧度，让它从底图上读得出来；
-    // 但不给超短弧设硬下限（1.0.4 的 1.2° 下限会让短线鼓出比自身还大的回环）。
-    if (d.dist > 0.6 && h < 0.12) h = 0.12;
-    var nx = -d.vy / d.dist, ny = d.vx / d.dist;
-    // 1.0.12：三次贝塞尔。两个控制点沿连线方向分布、再叠加法向偏移，
-    // 端点切线贴合 A→B 方向，中段圆润饱满，比单控制点的二次曲线顺滑。
-    // 偏移取 2h/3，使 t=0.5 处顶点偏离仍为 0.5h，视觉弯曲幅度不变。
-    var off = 2 * h / 3, dLat = to.lat - from.lat, dLng = d.dLng;
-    return {
-      from: { lat: from.lat, lng: from.lng },
-      to: { lat: to.lat, lng: from.lng + dLng },
-      c1: { lat: from.lat + dLat / 3 + ny * off,
-            lng: from.lng + dLng / 3 + nx * off / d.k },
-      c2: { lat: from.lat + dLat * 2 / 3 + ny * off,
-            lng: from.lng + dLng * 2 / 3 + nx * off / d.k },
-      // 采样点按距离自适应：长弧最多 64 段，折线逼近光滑曲线，消除肉眼可见折角
-      // 1.1.15：跨 ±180° 的长弧加密采样（64 → 96），折线更贴曲线，
-      // 减少 SDK 上长直线段被误看成「断了一截」的情况。
-      n: Math.max(24, Math.min(d.dist > 90 ? 96 : 64,
-                               Math.round(d.dist * 1.5) + 24))
-    };
-  }
-  function bezierAt(g, t) {
-    var u = 1 - t, a = u * u * u, b = 3 * u * u * t,
-        c = 3 * u * t * t, d = t * t * t;
-    return { lat: a * g.from.lat + b * g.c1.lat + c * g.c2.lat + d * g.to.lat,
-             lng: a * g.from.lng + b * g.c1.lng + c * g.c2.lng + d * g.to.lng };
-  }
-  function wrapSegs(pts, base) {
-    // 经度跨 ±180° 时切成两段，避免拉出一条横穿地图的直线。
-    // 1.1.15：新增 base —— 把点归一化到 [base-180, base+180] 这个「世界副本」，
-    // 于是同一条曲线可以在 -360 / 0 / +360 三个窗口各生成一份完整折线。
-    base = base || 0;
-    var segs = [], cur = [], i, p, lng, q, prev, edge;
-    for (i = 0; i < pts.length; i++) {
-      p = pts[i]; lng = p.lng;
-      while (lng - base > 180) lng -= 360;
-      while (lng - base < -180) lng += 360;
-      q = { lat: p.lat, lng: lng };
-      if (cur.length && Math.abs(q.lng - cur[cur.length - 1].lng) > 180) {
-        prev = cur[cur.length - 1];
-        edge = prev.lng > base ? base + 180 : base - 180;
-        cur.push({ lat: (prev.lat + q.lat) / 2, lng: edge });
-        segs.push(cur);
-        cur = [{ lat: (prev.lat + q.lat) / 2,
-                 lng: (edge > base ? base - 180 : base + 180) }, q];
-      } else cur.push(q);
-    }
-    if (cur.length > 1) segs.push(cur);
-    return segs;
-  }
-  // 1.1.18：SDK 合规底图的跨日期变更线处理。
-  // 1.1.16 的做法是「逐点取模归一化 + wrapSegs 切断」，真机会暴露两个缺陷：
-  //   ① 逐点取模把连续曲线在跨 180° 处折成两段，端点纬度用「前后两点平均」，
-  //      而不是曲线在接缝处的真实插值，两段端点对不齐；
-  //   ② 端点写死 ±180，部分 SDK 会把 180 归一化为 -180，段尾瞬间回卷到地图
-  //      另一端，视觉上就是「拼接处断了一截」，甚至整层折线不渲染。
-  // 现在对 -360 / 0 / +360 三个世界副本各裁剪一次到合法窗口，跨边界处按线性
-  // 插值补真实交点，端点收进 (180 - ε)：两段首尾严格对齐，且所有点都落在
-  // SDK 接受的 [-180,180] 内；SDK 重复世界副本时，接缝两侧自然首尾相接。
-  var SEAM_EPS = 0.001;
-  function seamPoint(a, b, bound, lo, hi) {
-    var d = b.lng - a.lng;
-    var f = Math.abs(d) < 1e-9 ? 0 : (bound - a.lng) / d;
-    f = Math.max(0, Math.min(1, f));
-    return { lat: a.lat + (b.lat - a.lat) * f,
-             lng: Math.max(lo + SEAM_EPS, Math.min(hi - SEAM_EPS, bound)) };
-  }
-  function clipToWindow(pts, lo, hi) {
-    var out = [], cur = [], i, a, b, inA, inB, edge, p1, p2;
-    function inside(x) { return x >= lo && x <= hi; }
-    for (i = 1; i < pts.length; i++) {
-      a = pts[i - 1]; b = pts[i];
-      inA = inside(a.lng); inB = inside(b.lng);
-      if (inA && !cur.length) cur.push({ lat: a.lat, lng: a.lng });
-      if (inA && inB) {
-        cur.push({ lat: b.lat, lng: b.lng });
-      } else if (inA && !inB) {
-        edge = b.lng > hi ? hi : lo;
-        cur.push(seamPoint(a, b, edge, lo, hi));
-        if (cur.length > 1) out.push(cur);
-        cur = [];
-      } else if (!inA && inB) {
-        edge = a.lng < lo ? lo : hi;
-        cur = [seamPoint(a, b, edge, lo, hi), { lat: b.lat, lng: b.lng }];
-      } else if ((a.lng < lo && b.lng > hi) || (a.lng > hi && b.lng < lo)) {
-        p1 = seamPoint(a, b, a.lng < lo ? lo : hi, lo, hi);
-        p2 = seamPoint(a, b, a.lng < lo ? hi : lo, lo, hi);
-        out.push([p1, p2]);
-      }
-    }
-    if (cur.length > 1) out.push(cur);
-    return out;
-  }
-  function worldSegs(pts) {
-    var out = [];
-    [-360, 0, 360].forEach(function (off) {
-      var shifted = pts.map(function (p) {
-        return { lat: p.lat, lng: (Number(p.lng) || 0) + off };
-      });
-      clipToWindow(shifted, -180, 180).forEach(function (seg) { out.push(seg); });
-    });
-    if (!out.length) {
-      return [pts.map(function (p) {
-        var x = ((Number(p.lng) || 0) + 180) % 360;
-        if (x < 0) x += 360;
-        return { lat: p.lat, lng: x - 180 + SEAM_EPS };
-      })];
-    }
-    return out;
-  }
+  // 弧线几何已抽到 map/proj.js（NS.arcPaths / NS.pointAt）。
+  // 2.0 起 app.js 不再自带 geoDist / arcControl / bezierAt / wrapSegs /
+  // seamPoint / clipToWindow / worldSegs —— 两份实现一旦漂移，
+  // EnergyLayer 读 g.full 就会静默拿不到采样点（12-10 踩过）。
+  // 这里只补「弯曲度取设置值」这一层。
   function arcPaths(from, to, scope) {
-    var g = arcControl(from, to, scope), full = [], i;
-    for (i = 0; i <= g.n; i++) full.push(bezierAt(g, i / g.n));
-    // 1.0.11：整条曲线一次生成、统一单色；跨 180° 由 wrapSegs 统一切断
-    g.segs = wrapSegs(full);            // Canvas 主窗口：配合本机中心窗口首尾相接
-    g.sdkSegs = worldSegs(full);        // SDK 合规底图：合法经度窗口，跨 seam 分段
-    g.cross = g.sdkSegs.length > 1 ? 1 : 0;
-    return g;
+    var M = window.IPSENSE_MAP;
+    if (!M || !M.arcPaths) return { full: [], segs: [], sdkSegs: [], cross: 0 };
+    return M.arcPaths(from, to, scope, S.arcBend);
   }
-  // 1.1.16 真机回归二次修复：sdkLat 必须定义在 IIFE 顶层。
-  // 初版把它放在 createTMaps() 内部，而 drawTMaps() 是另一个顶层函数，
-  // SDK 合规底图路径一执行就抛 ReferenceError: sdkLat is not defined，
-  // 整层折线不渲染 —— 离线预览走 Canvas 降级，所以完全没暴露。
-  function sdkLat(lat, lng) {
-    var a = Math.max(-85, Math.min(85, Number(lat) || 0));
-    var o = Math.max(-180, Math.min(180, Number(lng) || 0));
-    return new SDK.LatLng(a, o);
-  }
+
   // 按行政区聚合：境内按省、境外按国家。后端 hotspots 已带 province / country，
   // 坐标取组内加权平均，消除离线库按 IP 做的 MD5 抖动假散点。
   // 同省几十个 IP 只画一条，从根上避免本机周围挤满近距离乱线。
@@ -1821,17 +1999,18 @@
     var t = tileStat();
     var tileText = t.n < 0 ? '浏览器不支持统计' :
       (t.n + ' 个' + (t.bad ? ' · ' + t.bad + ' 个被拒（白名单/配额）' : ' · 无 4xx'));
-    var _pd = providerById(S.mapProvider), _ed = mapEngineOf(_pd);
+    var _M = window.IPSENSE_MAP;
+    var _pd = providerById(S.mapProvider), _ed = _M.engineOf(_pd.engine);
     return [
       ['当前服务商', _pd.name + ( _pd.builtin ? '' : ' · 自定义')],
       ['引擎 / 坐标系', _ed.label + ' / ' + (_pd.coord || '—')],
-      ['SDK 地址', urlHost(mapSdkUrl(_pd, providerKey(_pd.id), '__cb__')) +
+      ['SDK 地址', _M.urlHost(_M.sdkUrl(_pd, providerKey(_pd.id), '__cb__')) +
         (/webapiamap\.com|webapi\.amap\.com\.cn/i.test(String(_pd.sdk || '')) ?
           ' · 已自动纠正旧域名' : '')],
       ['KEY 已配置', mapIsConfigured(_pd.id) ?
         '是（长度 ' + providerKey(_pd.id).length + '）' : '否'],
       ['SDK 已加载', _ed.ready() ? '是' : '否'],
-      ['SDK.Map 可用', (SDK && typeof SDK.Map === 'function') ? '是' : '否'],
+      ['SDK.Map 可用', _ed.ready() ? '是' : '否'],
       ['底图状态', S.tmapState + (S.tmapError ? ' · ' + S.tmapError : '')],
       ['底图样式', mapBaseLabel() + (S.mapBase === 'satellite' ?
         '（腾讯 GL JS 官方卫星底图 · 边界以官方底图为准）' : '（默认）')],
@@ -1852,16 +2031,16 @@
     $('worldWrap').classList.remove('tmap-on');
     $('cnWrap').classList.remove('tmap-on');
     S.tmapReady = false;
-    try { if (S.world && S.world.destroy) S.world.destroy(); } catch (e) {}
-    try { if (S.cn && S.cn.destroy) S.cn.destroy(); } catch (e) {}
-    S.world = S.cn = null;
+    try { if (S.world && S.eng) S.eng.destroy(S.world); } catch (e) {}
+    try { if (S.cn && S.eng) S.eng.destroy(S.cn); } catch (e) {}
+    S.world = S.cn = null; S.eng = null;
     destroyGeoMap();
     setMapState('error', msg);
     $('worldNote').textContent = '底图未显示：' + msg;
     $('cnNote').textContent = '底图未显示：' + msg;
     startCanvasAnim();
     requestMapDraw(true);
-    drawGeoCanvas();
+    drawGeo();
   }
   function initTMap(key, force) {
     // 1.1.8：按「当前服务商」取它自己的 key 与 SDK 地址，不再写死腾讯。
@@ -1873,12 +2052,9 @@
     if (S.tmapTried && !force) return;
     S.tmapTried = true;
     S.tmapKey = k;
-    var eng = mapEngineOf(p);
-    loadMapSdk(p, k, function () {
-      SDK = eng.build();
-      if (!SDK || typeof SDK.Map !== 'function') {
-        failMap('地图 SDK 未就绪：' + eng.label); return;
-      }
+    var M = window.IPSENSE_MAP, eng = M.engineOf(p.engine);
+    M.loadSdk(p, k, function () {
+      if (!eng.ready()) { failMap('地图 SDK 未就绪：' + eng.label); return; }
       try { createTMaps(); }
       catch (e) { failMap('底图初始化失败：' + ((e && e.message) || '未知错误')); }
     }, function (msg) { failMap(msg); });
@@ -1892,12 +2068,12 @@
   function mapBaseLabel() { return S.mapBase === 'satellite' ? '卫星影像' : '矢量底图'; }
   function applyMapBase() {
     if (!S.tmapReady) return;
-    var eng = mapEngineOf(providerById(S.mapProvider));
+    var eng = window.IPSENSE_MAP.engineOf(providerById(S.mapProvider).engine);
     // 当前仅腾讯 GL JS 提供官方卫星底图；其它引擎保持合规矢量底图
     if (typeof eng.setBaseMap !== 'function') return;
-    [S.world, S.cn, S.geoMap].forEach(function (m) {
+    [S.world, S.cn].forEach(function (m) {
       if (!m) return;
-      try { eng.setBaseMap(nativeOf(m), S.mapBase); }
+      try { eng.setBaseMap(m, S.mapBase); }
       catch (e) { console.warn('satellite basemap fallback', e); }
     });
   }
@@ -1907,24 +2083,26 @@
     // 1.1.8：彻底销毁旧引擎实例与覆盖层，回退 Canvas，再按当前服务商重建
     [S.world, S.cn].forEach(function (m) {
       if (!m) return;
-      try { if (m.layer && m.layer.destroy) m.layer.destroy(); } catch (e) {}
-      try { if (m.marks && m.marks.destroy) m.marks.destroy(); } catch (e) {}
-      try { if (m.destroy) m.destroy(); } catch (e) {}
+      try { if (S.eng) S.eng.destroy(m); } catch (e) {}
     });
-    S.tmapReady = false; S.world = S.cn = null; SDK = null;
+    S.tmapReady = false; S.world = S.cn = null; S.eng = null;
     destroyGeoMap();
     S.geoCache = {}; S.tmapTried = false;
     $('worldWrap').classList.remove('tmap-on');
     $('cnWrap').classList.remove('tmap-on');
     setMapState('off');
-    startCanvasAnim(); requestMapDraw(true); drawGeoCanvas();
+    startCanvasAnim(); requestMapDraw(true); drawGeo();
     if (mapIsConfigured()) setTimeout(function () { initTMap('', true); }, 80);
   }
+  // 2.0：底图 SDK 只负责「画底图」和「经纬度 → 容器像素」。
+  // 弧线 / 来源点 / 本机标记 / 气泡全部由 canvas 叠加层绘制，
+  // 于是这里不再创建任何折线图层与标记图层。
   function createTMaps() {
-    if (!SDK || typeof SDK.Map !== 'function') {
-      throw new Error('SDK 未就绪');
-    }
-    // 关键：容器必须先有真实尺寸再 new SDK.Map。
+    var M = window.IPSENSE_MAP;
+    if (!M) throw new Error('地图模块未加载');
+    var p = providerById(S.mapProvider), eng = M.engineOf(p.engine);
+    if (!eng.ready()) throw new Error('SDK 未就绪');
+    // 关键：容器必须先有真实尺寸再 new Map。
     // display:none(0x0) 时初始化会直接抛异常，导致地图静默白屏。
     $('worldWrap').classList.add('tmap-on');
     $('cnWrap').classList.add('tmap-on');
@@ -1934,255 +2112,24 @@
     if (w.width < 10 || c.width < 10) {
       $('worldWrap').classList.remove('tmap-on');
       $('cnWrap').classList.remove('tmap-on');
-      throw new Error('地图容器尺寸为 0（' + Math.round(w.width) + '×' + Math.round(w.height) + '）');
+      throw new Error('地图容器尺寸为 0（' + Math.round(w.width) + '×' + Math.round(c.height) + '）');
     }
-    S.world = new SDK.Map('worldMap', {
-      zoom: 2, center: new SDK.LatLng(26, 10), showControl: false
-    });
-    S.cn = new SDK.Map('cnMap', {
-      zoom: 3, center: new SDK.LatLng(35, 104), showControl: false
-    });
-    // 1.1.0：地域分布图共用同一份合规底图（1.1.8 起随服务商切换）。
-    // 只叠加「数量气泡」，不叠加任何自绘边界 / 区划轮廓；创建失败自动回退 canvas。
-    try {
-      $('geoWrap').classList.add('tmap-on');
-      void $('geoMap').offsetWidth;
-      var g = $('geoMap').getBoundingClientRect();
-      if (g.width >= 10) {
-        S.geoMap = new SDK.Map('geoMap', {
-          zoom: 2, center: new SDK.LatLng(26, 10), showControl: false
-        });
-        S.geoMarks = new SDK.MultiMarker({
-          map: S.geoMap, styles: geoMarkStyles(), geometries: []
-        });
-        S.geoMarks.on('click', function (evt) {
-          var id = geoId(evt), r = S.geoMarkIndex[id];
-          if (r) openRegionProfile(r.name, r.scope || 'all');
-        });
-        if (S.geoData) drawGeoMarkers();
-      } else {
-        $('geoWrap').classList.remove('tmap-on');
-      }
-    } catch (e) {
-      $('geoWrap').classList.remove('tmap-on');
-      S.geoMap = S.geoMarks = null;
-      console.warn('geo tmap fallback', e);
-    }
-    // 地图可能在抽屉已打开后才异步创建，按当前状态补一次滚轮缩放开关
-    setMapScroll(!drawerOpen());
-    function arcStyles() {
-      // 1.0.11：5 档频率 = 5 个 style，整条弧线一个颜色，仍在同一图层内
-      var out = {};
-      ARC_TIER_IDS.forEach(function (t) {
-        out['t' + t] = new SDK.PolylineStyle({
-          color: ARC_HEAT[t - 1], width: ARC_TIER[t].w, borderWidth: 0,
-          lineCap: 'round'   // 1.0.12：端点圆头，配合加密采样让折线拐角更顺
-        });
-      });
-      return out;
-    }
-    // 圆点按频率档上色：src1..5 / near1..5 与连线共用同一色阶
-    function markStyles() {
-      var out = {
-        home: new SDK.MarkerStyle({ width: 26, height: 26, anchor: { x: 13, y: 13 }, src: markerIcon('#2563eb', 26) })
-      };
-      ARC_TIER_IDS.forEach(function (t) {
-        var c = ARC_HEAT[t - 1];
-        out['src' + t] = new SDK.MarkerStyle({
-          width: 14, height: 14, anchor: { x: 7, y: 7 }, src: markerIcon(c, 14) });
-        out['near' + t] = new SDK.MarkerStyle({
-          width: 10, height: 10, anchor: { x: 5, y: 5 }, src: markerIcon(c, 10) });
-      });
-      return out;
-    }
-    S.geoCache = {};
-    S.world.layer = new SDK.MultiPolyline({
-      map: S.world, styles: arcStyles(), geometries: []
-    });
-    S.world.marks = new SDK.MultiMarker({ map: S.world, styles: markStyles(), geometries: [] });
-    S.cn.layer = new SDK.MultiPolyline({
-      map: S.cn, styles: arcStyles(), geometries: []
-    });
-    S.cn.marks = new SDK.MultiMarker({ map: S.cn, styles: markStyles(), geometries: [] });
+    S.world = eng.create('worldMap', 26, 10, 2);
+    S.cn = eng.create('cnMap', 35, 104, 3);
+    S.eng = eng;
     S.tmapReady = true;
     setMapState('ready');
     $('worldNote').textContent = '底图 © ' + mapProviderName() + ' · ' + mapBaseLabel() +
       ' · 国界与行政区划以官方底图为准';
     $('cnNote').textContent = '底图 © ' + mapProviderName() + ' · ' + mapBaseLabel() +
       ' · 中国香港 / 澳门 / 台湾均属中国境内';
-    bindMarkerEvents(S.world, 'world');
-    bindMarkerEvents(S.cn, 'cn');
-    requestMapDraw(true);
+    setMapScroll(!drawerOpen());
     applyMapBase();
-    // 2.0.0 返工：有 KEY 成功路径同样保证 FX 定时器常驻，
-    // 不再让「底图加载完成」把逐帧绘制停掉（startCanvasAnim 幂等）。
+    bindMapSync('world'); bindMapSync('cn');
     startCanvasAnim();
-  }
-  // 增量同步：只把新增 / 变化 / 删除的 geometry 交给 SDK。
-  // SDK 不支持 add/update/remove 时自动回退 setGeometries，功能不受影响。
-  function syncGeos(layer, cacheKey, desired) {
-    var cache = S.geoCache[cacheKey] || {}, next = {}, add = [], upd = [], del = [];
-    desired.forEach(function (d) {
-      next[d.id] = d.sig;
-      if (!(d.id in cache)) add.push(d.geo);
-      else if (cache[d.id] !== d.sig) upd.push(d.geo);
-    });
-    Object.keys(cache).forEach(function (id) { if (!(id in next)) del.push(id); });
-    S.geoCache[cacheKey] = next;
-    if (!add.length && !upd.length && !del.length) return false;
-    try {
-      // 官方 API：add(geometries[]) / updateGeometries(geometries[]) / remove(ids[])
-      // 旧版 SDK 可能叫 update，这里做兼容
-      var update = layer.updateGeometries || layer.update;
-      if (!layer.add || !update || !layer.remove) throw new Error('no incremental api');
-      if (del.length) layer.remove(del);
-      if (upd.length) update.call(layer, upd);
-      if (add.length) layer.add(add);
-      // 部分 SDK 版本增量接口行为不同，数量对不上就退回全量，保证不丢线
-      if (layer.getGeometries && layer.getGeometries().length !== desired.length) {
-        throw new Error('geometry count mismatch');
-      }
-    } catch (e) {
-      layer.setGeometries(desired.map(function (d) { return d.geo; }));
-    }
-    return true;
-  }
-  function drawTMaps(home) {
-    if (!S.tmapReady) return;
-    [['world', 'overseas', S.world], ['cn', 'cn', S.cn]].forEach(function (t) {
-      var name = t[0], scope = t[1], m = t[2];
-      var data = (scope === 'cn' ? S.arcData.cn : S.arcData.world) || emptyArcs();
-      var prefix = scope === 'cn' ? 'c' : 'w';
-      var geos = [], marks = [], mi = S.markIndex[name] = {};
-      data.list.forEach(function (b) {
-        var cid = prefix + '_' + Math.round(b.lat * 1000) + '_' + Math.round(b.lng * 1000);
-        // 指纹含坐标与弯曲幅度：几何真变了才提交 GPU 缓冲
-        var sig = [b.tier, b.verdict, b.lat, b.lng, home.lat, home.lng, S.arcBend].join('|');
-        // 1.1.16：SDK 折线全部落在合法经度窗口；无该字段时回退主窗口
-        (b.g.sdkSegs || b.g.segs).forEach(function (seg, j) {
-          var id = cid + '_s' + j;
-          geos.push({
-            id: id, sig: sig,
-            geo: { id: id, styleId: 't' + b.tier,
-                   properties: { markId: cid + '_m' },
-                   paths: seg.map(function (p) { return sdkLat(p.lat, p.lng); }) }
-          });
-        });
-        marks.push({
-          id: cid + '_m', sig: sig,
-          geo: { id: cid + '_m', styleId: 'src' + b.tier, position: new SDK.LatLng(b.lat, b.lng),
-                 properties: { markId: cid + '_m' } }
-        });
-        mi[cid + '_m'] = { kind: 'src', scope: scope, data: b };
-      });
-      // 与本机重合的来源：只画按频率着色的小圆点，不画弧，避免本机周围绕出线圈
-      (data.nearPts || []).forEach(function (p, i) {
-        var nid = prefix + '_n' + i, tier = p.tier || 3;
-        marks.push({
-          id: nid, sig: [p.lat, p.lng, tier].join('|'),
-          geo: { id: nid, styleId: 'near' + tier, position: new SDK.LatLng(p.lat, p.lng),
-                 properties: { markId: nid } }
-        });
-        mi[nid] = { kind: 'near', scope: scope, data: p };
-      });
-      marks.push({
-        id: 'home', sig: [home.lat, home.lng].join('|'),
-        geo: { id: 'home', styleId: 'home', position: new SDK.LatLng(home.lat, home.lng),
-               properties: { markId: 'home' } }
-      });
-      mi.home = { kind: 'home', scope: scope, data: null };
-      try {
-        syncGeos(m.layer, name + 'Line', geos);
-        syncGeos(m.marks, name + 'Mark', marks);
-      } catch (e) { console.warn('TMap draw ' + name, e); }
-      var total = data.list.reduce(function (a, b) { return a + b.n; }, 0);
-      var txt = data.list.length + ' 个来源 · ' + num(total) + ' 次访问';
-      if (data.merged) txt += ' · 合并 ' + data.merged;
-      if (data.near) txt += ' · 近距 ' + data.near;
-      if (data.skipped) txt += ' · 省略 ' + data.skipped;
-      $(name === 'world' ? 'worldStat' : 'cnStat').textContent = txt;
-    });
+    requestMapDraw(true);
   }
 
-  // ---- 地图圆点交互：点击复用「IP 来源记录」的 IP 来源画像抽屉（1.0.7） ----
-  function geoId(evt) {
-    var e = evt || {}, g = e.geometry || e.target || e;
-    if (g && g.geometry) g = g.geometry;
-    if (!g) return '';
-    return String(g.id || (g.properties && (g.properties.markId || g.properties.id)) || '');
-  }
-  function evtLatLng(evt) {
-    var e = evt || {}, g = e.geometry || e.target || {};
-    var ll = e.latLng || g.position || g.latLng;
-    if (!ll) return null;
-    var lat, lng;
-    try {
-      lat = typeof ll.getLat === 'function' ? ll.getLat() : ll.lat;
-      lng = typeof ll.getLng === 'function' ? ll.getLng() : ll.lng;
-    } catch (x) { return null; }
-    lat = Number(lat); lng = Number(lng);
-    return (isFinite(lat) && isFinite(lng)) ? { lat: lat, lng: lng } : null;
-  }
-  // SDK 事件对象在不同版本里结构不一致：拿不到 id 时用点击经纬度就近命中
-  function nearestMark(evt, name) {
-    var ll = evtLatLng(evt);
-    if (!ll) return null;
-    var idx = S.markIndex[name] || {}, best = null, bd = 1.6;
-    Object.keys(idx).forEach(function (id) {
-      var it = idx[id], d;
-      if (!it || !it.data) return;
-      d = Math.abs(it.data.lat - ll.lat) + Math.abs(it.data.lng - ll.lng) * 0.85;
-      if (d < bd) { bd = d; best = it; }
-    });
-    return best;
-  }
-  // 1.0.7：点击统一交给右侧画像抽屉，不再需要浮层定位
-  function bindMarkerEvents(m, name) {
-    if (!m.marks || typeof m.marks.on !== 'function') return;
-    var el = $(name + 'Map');
-    function resolve(evt) {
-      var id = geoId(evt), idx = S.markIndex[name];
-      var hit = idx[id];
-      if (!hit) {
-        // 弧线 geometry id 形如 c_31123_117281_b0_s0 → 回指同组来源点
-        var mm = /^(.+)_b\d+_s\d+$/.exec(id);
-        if (mm && idx[mm[1] + '_m']) hit = idx[mm[1] + '_m'];
-      }
-      if (!hit) hit = nearestMark(evt, name);
-      // 本机点常与近距来源点重叠：点击位置更靠近本机时优先显示本机信息
-      var ll = evtLatLng(evt), homeHit = idx.home;
-      if (hit && hit.kind !== 'home' && ll && homeHit && S.home && hit.data) {
-        var hd = Math.abs(ll.lat - Number(S.home.lat)) +
-                 Math.abs(ll.lng - Number(S.home.lng)) * 0.85;
-        var pd = Math.abs(ll.lat - hit.data.lat) +
-                 Math.abs(ll.lng - hit.data.lng) * 0.85;
-        if (hd < 0.2 && hd <= pd + 0.06) return homeHit;
-      }
-      return hit;
-    }
-    function onClick(evt) {
-      var hit = resolve(evt);
-      if (hit) openPointInfo(hit);
-    }
-    m.marks.on('click', onClick);
-    m.marks.on('mousemove', function (evt) {
-      if (!el) return;
-      el.style.cursor = resolve(evt) ? 'pointer' : '';
-    });
-    // 细弧线本身就不好点中，允许点线弹出同一来源，提升可用性
-    if (m.layer && typeof m.layer.on === 'function') {
-      m.layer.on('click', onClick);
-      m.layer.on('mousemove', function (evt) {
-        if (!el) return;
-        var id = geoId(evt), idx = S.markIndex[name], on = !!idx[id];
-        if (!on) {
-          var mm = /^(.+)_b\d+_s\d+$/.exec(id);
-          on = !!(mm && idx[mm[1] + '_m']);
-        }
-        el.style.cursor = on ? 'pointer' : '';
-      });
-    }
-  }
   // 1.0.7：点地图圆点直接复用「IP 来源记录」的「IP 来源画像」抽屉，
   // 不再弹地图内浮层，两种入口的版式与字段完全一致。
   function openPointInfo(hit) {
@@ -2585,394 +2532,272 @@
       '<div class="src-line"><span>点击境内 / 境外来源圆点，可查看对应 IP 的完整画像与逐条连接时间</span></div>';
   }
 
-  // ---- 地图：无 key 时的坐标散点示意（不绘制任何国界/海岸线） ----
-  function setupCanvas(id) {
-    var c = $(id); if (!c) return null;
-    var dpr = window.devicePixelRatio || 1;
-    var w = c.clientWidth || 600, h = c.clientHeight || 340;
-    var pw = Math.round(w * dpr), ph = Math.round(h * dpr);
-    // 只有尺寸真的变了才重置画布（重置会清空并触发一次昂贵的全量重绘）
-    if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; S.bg = {}; }
-    var ctx = c.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { c: c, ctx: ctx, w: w, h: h, dpr: dpr };
-  }
-  function proj(lat, lng, b, w, h) {
-    return [((lng - b.lngMin) / (b.lngMax - b.lngMin)) * w,
-            ((b.latMax - lat) / (b.latMax - b.latMin)) * h];
-  }
-  // 1.1.15 修复「境外全球视图长弧线中断」——等距投影侧：
-  // 旧窗口固定 [-180,180]，跨国际日期变更线的长弧被 wrapSegs 切成两半，
-  // 分别落在画布最左 / 最右，中间隔着整幅地图，看起来就是线画到一半断了。
-  // 改成「以本机经度为中心的 360° 窗口」后，每条弧按最短经度差展开到同一个
-  // 连续区间里，被切开的两段在窗口内自然首尾相接，整条弧一笔画完。
-  // 本机也正好落在画布中央，与「所有来源汇聚到本机」的放射语义一致。
-  function worldCenteredBounds(home) {
-    var c = Number(home && home.lng) || 114.06;
-    return { latMin: WORLD_BOUNDS.latMin, latMax: WORLD_BOUNDS.latMax,
-             lngMin: c - 180, lngMax: c + 180 };
-  }
-  function unwrapTo(lng, center) {
-    var x = Number(lng) || 0, c = Number(center) || 0;
-    while (x - c > 180) x -= 360;
-    while (x - c < -180) x += 360;
-    return x;
-  }
-  function canvasBg(which, w, h, dpr, b) {
-    // 2.0.0 返工：无 KEY 降级底图改成「卫星影像质感」的纯抽象背景。
-    // 合规红线：这里只有深色渐变 + 程序化颗粒，绝不自绘陆地 / 海岸线 /
-    // 国界 / 省界 / 经纬网，也绝不拉取任何外部影像瓦片或境外影像源。
-    // 旧版虚线经纬网看起来像「轮廓图」，用户明确要求去掉，故整段删除。
-    var key = w + 'x' + h + '@' + dpr + '#S' + which;
-    var cached = S.bg[which];
-    if (cached && cached.key === key) return cached.img;
-    var off = document.createElement('canvas');
-    off.width = Math.round(w * dpr); off.height = Math.round(h * dpr);
-    var c = off.getContext('2d');
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // 深空底：径向冷光 + 纵向渐暗，模拟夜间遥感影像的整体色调
-    var bg = c.createRadialGradient(w * 0.52, h * 0.44, 0,
-                                   w * 0.52, h * 0.44, Math.max(w, h) * 0.78);
-    bg.addColorStop(0, '#123252'); bg.addColorStop(0.55, '#0a1e38');
-    bg.addColorStop(1, '#050e1e');
-    c.fillStyle = bg; c.fillRect(0, 0, w, h);
-    // 两道极淡的斜向光带，制造影像层次感（不含任何地理轮廓）
-    var band = c.createLinearGradient(0, 0, w, h);
-    band.addColorStop(0, 'rgba(90,160,220,0)');
-    band.addColorStop(0.42, 'rgba(90,160,220,.055)');
-    band.addColorStop(0.58, 'rgba(60,120,190,.035)');
-    band.addColorStop(1, 'rgba(90,160,220,0)');
-    c.fillStyle = band; c.fillRect(0, 0, w, h);
-    // 程序化细颗粒：固定种子，保证每帧复用同一张离屏图、不闪烁
-    var seed = 20200200 + (which === 'cn' ? 7 : 0);
-    function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-    var n = Math.min(1400, Math.round(w * h / 260));
-    for (var i = 0; i < n; i++) {
-      var x = rnd() * w, y = rnd() * h, r = rnd() * 1.1 + 0.25;
-      c.globalAlpha = 0.05 + rnd() * 0.16;
-      c.fillStyle = rnd() > 0.22 ? '#9dc6ee' : '#4d86bd';
-      c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+  // ---- world / cn：弧线与动效统一交给 map/energy.js ----
+  // 有 KEY 与无 KEY 走同一套绘制代码，区别只在 projector：
+  //   有 KEY  → 各引擎原生投影（随 SDK 缩放 / 平移一起移动）
+  //   无 KEY  → 等距圆柱投影（与降级底图同一坐标系）
+  // 「一股一股能量涌入」的画法见 map/energy.js 的注释。
+  // 2.0 起不再有雷达波纹 —— 用户 2026-12-10 要求三张地图都去掉。
+  function energyLayer(which) {
+    var M = window.IPSENSE_MAP;
+    if (!M) return null;
+    if (!S.energy) S.energy = {};
+    if (!S.energy[which]) {
+      // ★ 必须画在 <which>Fx（.fx-layer，z-index 1103、始终 display:block），
+      // 不能画在 <which>Canvas（.fallback）：.map-wrap.tmap-on 时 .fallback 被
+      // display:none，画布 0 尺寸且不可见 → 配了 KEY 之后弧线 / 来源点 / 本机标记
+      // 全部消失（12-10 真机验收发现）。fx 层在底图蒙版(1100)之上，
+      // 但 pointer-events:none，所以事件要另绑到 wrap 上。
+      var c = $(which + 'Fx');
+      if (!c) return null;
+      S.energy[which] = new M.EnergyLayer({ canvas: c });
+      bindEnergyEvents(which, $(which + 'Wrap') || c);
     }
-    c.globalAlpha = 1;
-    // 说明文字：明确这只是抽象示意背景，不是真实地图影像
-    c.fillStyle = 'rgba(150,180,215,.42)'; c.font = '10px sans-serif';
-    c.fillText('卫星风格坐标散点示意 · 非地图影像 · 未绘制任何边界', 10, 16);
-    S.bg[which] = { key: key, img: off };
-    return off;
+    return S.energy[which];
+  }
+  // ---- 2.0.1 · 无 KEY 时境外 / 境内连线图层的自由缩放与平移 ----
+  // 诉求：境外连线和境内连线的地图也可以自由缩放和移动。
+  // 有 KEY 时底图 SDK 自带滚轮缩放 / 拖拽平移（setMapScroll 已放开），不归这里管；
+  // 无 KEY 走的是自绘等距圆柱投影（energyProjector 的 else 分支），原本没有任何
+  // 视图状态 —— 滚轮与拖拽都无效。这里给等距路径补一份 view（zoom / panX / panY），
+  // 并在 bindEnergyEvents 里接管 wheel / 指针拖拽 / 双指捏合 / 双击复位。
+  // ⛔ 有 KEY 时一律不接管，避免与 SDK 双重响应。
+  var MAPVIEW = { world: { zoom: 1, panX: 0, panY: 0 },
+                  cn:    { zoom: 1, panX: 0, panY: 0 } };
+  var MAPVIEW_ZOOM_MIN = 1, MAPVIEW_ZOOM_MAX = 8;
+  function mapViewOf(which) {
+    return MAPVIEW[which] || (MAPVIEW[which] = { zoom: 1, panX: 0, panY: 0 });
+  }
+  function mapViewSize(which) {
+    var c = $(which + 'Fx');
+    return [(c && c.clientWidth) || 600, (c && c.clientHeight) || 340];
+  }
+  // 平移限幅：放大后内容不能被拖出画布（留一半画布在视野内）
+  function mapViewClamp(which) {
+    var v = mapViewOf(which), s = mapViewSize(which);
+    var limX = Math.max(0, (s[0] * v.zoom - s[0]) / 2);
+    var limY = Math.max(0, (s[1] * v.zoom - s[1]) / 2);
+    v.panX = Math.max(-limX, Math.min(limX, v.panX));
+    v.panY = Math.max(-limY, Math.min(limY, v.panY));
+  }
+  // 以画布坐标 (px, py) 为锚缩放：锚点下的地图位置保持不动
+  function mapViewZoomAt(which, px, py, factor) {
+    var v = mapViewOf(which), s = mapViewSize(which);
+    var oz = v.zoom;
+    var nz = Math.max(MAPVIEW_ZOOM_MIN, Math.min(MAPVIEW_ZOOM_MAX, oz * factor));
+    if (nz === oz) return false;
+    var k = nz / oz;
+    var cx = s[0] / 2 + v.panX, cy = s[1] / 2 + v.panY;
+    v.panX = px - (px - cx) * k - s[0] / 2;
+    v.panY = py - (py - cy) * k - s[1] / 2;
+    v.zoom = nz;
+    mapViewClamp(which);
+    mapViewMark(which);
+    return true;
+  }
+  function mapViewReset(which) {
+    var v = mapViewOf(which);
+    v.zoom = 1; v.panX = 0; v.panY = 0;
+    mapViewMark(which);
+  }
+  // 供自动化验收读取当前视图状态（与 document.body.dataset.mapMode 同一惯例）
+  function mapViewMark(which) {
+    try {
+      var v = mapViewOf(which);
+      document.body.dataset.mapView = which + ':' + v.zoom.toFixed(2) + ':' +
+        Math.round(v.panX) + ':' + Math.round(v.panY);
+    } catch (e) {}
+  }
+  // 投影：有 KEY 用引擎原生，无 KEY 用等距
+  function energyProjector(which) {
+    var M = window.IPSENSE_MAP;
+    var map = which === 'cn' ? S.cn : S.world;
+    var native = null;
+    if (S.tmapReady && map && S.mapProvider) {
+      native = M.projectorFor(providerById(S.mapProvider), map);
+    }
+    if (native) {
+      // ★ 有 KEY 时 ⛔ 绝不回退等距投影：两条路径的坐标系完全不同
+      //   （等距是「以本机经度为中心的 360° 窗口」，底图是引擎自己的墨卡托视图），
+      //   一旦回退，点线就会落在海面上 —— 12-10 真机「错位 / 折返」根因。
+      //   投影失败就返回 null（这一帧不画），由重绘循环下一帧再试。
+      return function (lat, lng) { return native(lat, lng); };
+    }
+    return function (lat, lng) {
+      var b = which === 'cn' ? M.CN_BOUNDS : M.worldCenteredBounds(S.home);
+      // 量尺寸同样要用 Fx：tmap-on 时 .fallback 的 clientWidth 是 0
+      var c = $(which + 'Fx');
+      var w = (c && c.clientWidth) || 600, h = (c && c.clientHeight) || 340;
+      var p = M.proj(lat, M.unwrapTo(lng, Number(S.home.lng) || 114.06), b, w, h);
+      if (!p) return p;
+      // 2.0.1：叠加自绘视图变换（缩放以画布中心为基准，再平移）
+      var v = MAPVIEW[which];
+      if (!v || (v.zoom === 1 && !v.panX && !v.panY)) return p;
+      return [(p[0] - w / 2) * v.zoom + w / 2 + v.panX,
+              (p[1] - h / 2) * v.zoom + h / 2 + v.panY];
+    };
+  }
+  // 底图事件：各家 API 形状不同（腾讯 on / 高德 on / 百度·天地图 addEventListener）
+  function mapOn(map, name, fn) {
+    if (!map) return false;
+    try {
+      if (typeof map.on === 'function') { map.on(name, fn); return true; }
+      if (typeof map.addEventListener === 'function') { map.addEventListener(name, fn); return true; }
+    } catch (e) {}
+    return false;
+  }
+  // ★ 底图一动就立刻重绘叠加层（与底图同一帧完成）。
+  //   以前只靠 60ms 定时器（≈16fps），底图 60fps 拖动时叠加层永远慢半拍，
+  //   表现为「点线跟踪不及时 + 抖动」（12-10 真机反馈）。
+  //   一次拖动会同时触发 move / drag / center_changed / bounds_changed 四个事件，
+  //   所以按帧合并成一次重绘（rAF），既跟手又不做四倍无用功。
+  function bindMapSync(which) {
+    var map = which === 'cn' ? S.cn : S.world;
+    if (!map) return;
+    ['move', 'zoom', 'rotate', 'pitch', 'bounds_changed', 'center_changed',
+     'zoom_changed', 'resize', 'moveend', 'zoomend', 'idle'].forEach(function (n) {
+      mapOn(map, n, function () { syncCanvas(which); });
+    });
+  }
+  function syncCanvas(which) {
+    if (!S.syncRaf) S.syncRaf = {};
+    if (S.syncRaf[which]) return;
+    var raf = window.requestAnimationFrame;
+    if (!raf) { drawCanvas(which); return; }
+    S.syncRaf[which] = raf(function () {
+      S.syncRaf[which] = 0;
+      try { drawCanvas(which); } catch (e) {}
+    });
+  }
+  function bindEnergyEvents(which, c) {
+    function pos(e) {
+      var r = c.getBoundingClientRect();
+      return [e.clientX - r.left, e.clientY - r.top];
+    }
+    // EnergyLayer 的命中项只有 {x,y,r,kind,data}；openPointInfo / openGroupProfile
+    // 还要 hit.scope 才能区分「境外来源 / 中国境内」，这里补上。
+    function toHit(h) {
+      if (!h) return null;
+      return { kind: h.kind, data: h.data, scope: which === 'cn' ? 'cn' : 'overseas' };
+    }
+    // 2.0.1：只有无 KEY（自绘等距投影）才接管缩放 / 平移；
+    // 有 KEY 时底图 SDK 自带滚轮缩放与拖拽，这里一律不碰，避免双重响应。
+    function ownView() { return !S.tmapReady; }
+    var drag = null;      // {x, y, moved}
+    var pinch = null;     // {d}：双指捏合的上一帧指距
+    function redraw() { syncCanvas(which); }
+    c.addEventListener('click', function (e) {
+      var L = S.energy && S.energy[which];
+      if (!L) return;
+      // 拖拽 / 捏合刚结束的那一下不算点击，否则松手会误开画像抽屉
+      if (drag && drag.moved) return;
+      var p = pos(e), hit = L.hitTest(p[0], p[1]);
+      if (hit) openPointInfo(toHit(hit));
+    });
+    c.addEventListener('mousemove', function (e) {
+      var L = S.energy && S.energy[which];
+      if (!L) return;
+      if (drag) return;
+      var p = pos(e);
+      c.style.cursor = L.hitTest(p[0], p[1]) ? 'pointer' : '';
+    });
+    // ---- 2.0.1：滚轮缩放（以光标为锚） ----
+    c.addEventListener('wheel', function (e) {
+      if (!ownView()) return;
+      var p = pos(e);
+      if (mapViewZoomAt(which, p[0], p[1], e.deltaY < 0 ? 1.16 : 1 / 1.16)) redraw();
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+    // ---- 2.0.1：指针拖拽平移（4px 阈值，轻微抖动不算拖拽，不吃掉点击下钻） ----
+    c.addEventListener('pointerdown', function (e) {
+      if (!ownView() || e.button !== 0) return;
+      drag = { x: e.clientX, y: e.clientY, moved: false };
+      try { c.setPointerCapture(e.pointerId); } catch (err) { /* 老浏览器忽略 */ }
+    });
+    c.addEventListener('pointermove', function (e) {
+      if (!drag || !ownView()) return;
+      var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+      drag.moved = true;
+      drag.x = e.clientX; drag.y = e.clientY;
+      var v = mapViewOf(which);
+      v.panX += dx; v.panY += dy;
+      mapViewClamp(which);
+      mapViewMark(which);
+      c.style.cursor = 'grabbing';
+      redraw();
+    });
+    function endDrag(e) {
+      if (!drag) return;
+      var wasMoved = drag.moved;
+      // 留一帧让 click 读到 moved 标记，再清掉
+      setTimeout(function () { drag = null; }, 0);
+      try { c.releasePointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+      c.style.cursor = '';
+      if (wasMoved && e.type === 'pointercancel') redraw();
+    }
+    c.addEventListener('pointerup', endDrag);
+    c.addEventListener('pointercancel', endDrag);
+    // ---- 2.0.1：触屏双指捏合缩放（内嵌 WebView 常锁死页面级捏合，这里自己算） ----
+    function tdist(t) {
+      var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY;
+      return Math.sqrt(dx * dx + dy * dy);
+    }
+    c.addEventListener('touchstart', function (e) {
+      if (!ownView() || !e.touches || e.touches.length < 2) return;
+      drag = null;
+      pinch = { d: tdist(e.touches) || 1 };
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+    c.addEventListener('touchmove', function (e) {
+      if (!pinch || !ownView() || !e.touches || e.touches.length < 2) return;
+      var r = c.getBoundingClientRect();
+      var mx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left;
+      var my = (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top;
+      var d = tdist(e.touches) || 1;
+      if (mapViewZoomAt(which, mx, my, d / pinch.d)) redraw();
+      pinch.d = d;
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+    function pinchEnd(e) {
+      if (!pinch) return;
+      if (e && e.touches && e.touches.length >= 2) return;
+      pinch = null;
+    }
+    c.addEventListener('touchend', pinchEnd);
+    c.addEventListener('touchcancel', pinchEnd);
+    // ---- 2.0.1：双击复位 ----
+    c.addEventListener('dblclick', function (e) {
+      if (!ownView()) return;
+      mapViewReset(which);
+      redraw();
+      if (e.cancelable) e.preventDefault();
+    });
   }
   function drawCanvas(which) {
-    var isWorld = which === 'world';
-    var s = setupCanvas(isWorld ? 'worldCanvas' : 'cnCanvas');
-    if (!s) return;
-    var home = { lat: Number(S.home.lat) || 22.54, lng: Number(S.home.lng) || 114.06 };
-    // 1.1.15：全球散点视图以本机经度为中心，长弧不再在 ±180° 处断成两截
-    var ctx = s.ctx, w = s.w, h = s.h;
-    var b = isWorld ? worldCenteredBounds(home) : CN_BOUNDS;
-    var picks = [];
-    ctx.clearRect(0, 0, w, h);
-    ctx.drawImage(canvasBg(which, w, h, s.dpr, b), 0, 0, w, h);
-
-    var scope = isWorld ? 'overseas' : 'cn';
-    var data = (isWorld ? S.arcData.world : S.arcData.cn) || emptyArcs();
-    var hp = proj(home.lat, home.lng, b, w, h);
-    var t = (S.anim % 100) / 100;
-
-    // 按频率档分组描边：整条弧线统一单色，颜色只表达连接频率
-    ARC_TIER_IDS.forEach(function (tier) {
-      var group = data.list.filter(function (p) { return p.tier === tier; });
-      if (!group.length) return;
-      ctx.beginPath();
-      group.forEach(function (p) {
-        p.g.segs.forEach(function (seg) {
-          seg.forEach(function (q, i) {
-            var xy = proj(q.lat, unwrapTo(q.lng, home.lng), b, w, h);
-            if (i === 0) ctx.moveTo(xy[0], xy[1]); else ctx.lineTo(xy[0], xy[1]);
-          });
-        });
-      });
-      ctx.globalAlpha = ARC_TIER[tier].a;
-      ctx.strokeStyle = ARC_HEAT[tier - 1]; ctx.lineWidth = ARC_TIER[tier].cw;
-      ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
-    });
-    ctx.globalAlpha = 1;
-
-    // 流动光点：所有点合成一个 path，一次 fill
-    if (S.arcAnimate && data.list.length) {
-      ctx.beginPath();
-      data.list.forEach(function (p) {
-        var q = bezierAt(p.g, t);
-        // 1.1.15：与描边使用同一套「本机中心窗口」展开，光点不会瞬移到画布另一端
-        var xy = proj(q.lat, unwrapTo(q.lng, home.lng), b, w, h);
-        ctx.moveTo(xy[0] + 1.8, xy[1]);
-        ctx.arc(xy[0], xy[1], 1.8, 0, Math.PI * 2);
-      });
-      ctx.globalAlpha = 0.9; ctx.fillStyle = '#fff'; ctx.fill(); ctx.globalAlpha = 1;
-    }
-
-    // 来源点：光晕与实心点各按档批量绘制
-    ARC_TIER_IDS.forEach(function (tier) {
-      var group = data.list.filter(function (p) { return p.tier === tier; });
-      if (!group.length) return;
-      function ring(extra, mul, alpha) {
-        ctx.beginPath();
-        group.forEach(function (p) {
-          var sp = proj(p.lat, unwrapTo(p.lng, home.lng), b, w, h);
-          var r = Math.min(7, 2.5 + Math.log(1 + p.n) * 1.4) * mul + extra;
-          ctx.moveTo(sp[0] + r, sp[1]);
-          ctx.arc(sp[0], sp[1], r, 0, Math.PI * 2);
-        });
-        ctx.globalAlpha = alpha; ctx.fillStyle = ARC_HEAT[tier - 1];
-        ctx.fill(); ctx.globalAlpha = 1;
-      }
-      ring(4, 1, 0.22);
-      ring(0, 0.55, 1);
-    });
-    // 记录命中区域：散点模式没有 SDK 事件，靠坐标命中实现同样的点击交互
-    data.list.forEach(function (p) {
-      var sp = proj(p.lat, unwrapTo(p.lng, home.lng), b, w, h);
-      picks.push({ x: sp[0], y: sp[1], r: Math.min(11, 4 + Math.log(1 + p.n) * 1.4),
-                   kind: 'src', scope: scope, data: p });
-    });
-    (data.nearPts || []).forEach(function (p) {
-      var np = proj(p.lat, unwrapTo(p.lng, home.lng), b, w, h);
-      ctx.globalAlpha = 0.85; ctx.fillStyle = ARC_HEAT[(p.tier || 3) - 1];
-      ctx.beginPath(); ctx.arc(np[0], np[1], 2.6, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1;
-      picks.push({ x: np[0], y: np[1], r: 8, kind: 'near', scope: scope, data: p });
-    });
-    // 本机：多层光晕，明确所有弧线的汇聚中心
-    ctx.fillStyle = '#3b82f6'; ctx.globalAlpha = .16;
-    ctx.beginPath(); ctx.arc(hp[0], hp[1], 15, 0, Math.PI * 2); ctx.fill();
-    ctx.globalAlpha = .32;
-    ctx.beginPath(); ctx.arc(hp[0], hp[1], 8, 0, Math.PI * 2); ctx.fill();
-    ctx.globalAlpha = 1; ctx.fillStyle = '#60a5fa';
-    ctx.beginPath(); ctx.arc(hp[0], hp[1], 4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.arc(hp[0], hp[1], 1.6, 0, Math.PI * 2); ctx.fill();
-    ctx.font = '11px sans-serif'; ctx.fillStyle = '#cfe2ff';
-    ctx.fillText(S.home.label || '本机', hp[0] + 9, hp[1] - 7);
-    picks.push({ x: hp[0], y: hp[1], r: 14, kind: 'home', scope: scope,
-                 data: { lat: home.lat, lng: home.lng } });
-    S.hit[isWorld ? 'world' : 'cn'] = picks;
-    var total = data.list.reduce(function (a, p2) { return a + p2.n; }, 0);
+    var L = energyLayer(which);
+    if (!L) return;
+    var data = (which === 'cn' ? S.arcData.cn : S.arcData.world) || emptyArcs();
+    L.setProjector(energyProjector(which));
+    L.setHome({ lat: Number(S.home.lat) || 22.54, lng: Number(S.home.lng) || 114.06,
+                label: S.home.label || '本机' });
+    L.setArcs(data.list);
+    L.setNear(data.nearPts);
+    L.draw(Date.now());
+    var total = data.list.concat(data.nearPts || [])
+      .reduce(function (a, p) { return a + p.n; }, 0);
     var txt = data.list.length + ' 个来源 · ' + num(total) + ' 次访问';
     if (data.merged) txt += ' · 合并 ' + data.merged;
     if (data.near) txt += ' · 近距 ' + data.near;
     if (data.skipped) txt += ' · 省略 ' + data.skipped;
-    $(isWorld ? 'worldStat' : 'cnStat').textContent = txt;
+    $(which + 'Stat').textContent = txt;
     if (!S.tmapReady) {
-      $(isWorld ? 'worldNote' : 'cnNote').textContent = S.tmapState === 'error'
+      $(which + 'Note').textContent = S.tmapState === 'error'
         ? '底图未显示：' + S.tmapError
-        : '卫星风格坐标散点示意 · 非地图影像（未绘制任何边界）；配置密钥后切换为官方合规卫星底图';
+        : '卫星风格坐标散点示意 · 非地图影像（未绘制任何边界）；配置密钥后切换为官方合规底图';
     }
   }
-  function canvasHit(which, ev) {
-    var c = $(which + 'Canvas'); if (!c) return null;
-    var r = c.getBoundingClientRect();
-    var x = ev.clientX - r.left, y = ev.clientY - r.top, best = null, bd = 1e9;
-    (S.hit[which] || []).forEach(function (p) {
-      var d = Math.sqrt((x - p.x) * (x - p.x) + (y - p.y) * (y - p.y));
-      if (d <= p.r + 7 && d < bd) { bd = d; best = p; }
-    });
-    return best;
-  }
-  function bindCanvasPicks() {
-    ['world', 'cn'].forEach(function (name) {
-      var c = $(name + 'Canvas'); if (!c) return;
-      c.addEventListener('click', function (e) {
-        var hit = canvasHit(name, e);
-        if (hit) openPointInfo(hit);
-      });
-      c.addEventListener('mousemove', function (e) {
-        c.style.cursor = canvasHit(name, e) ? 'pointer' : '';
-      });
-    });
-  }
-  // ================= 2.0.0 B4 · 地图动效覆盖层 =================
-  // 背景：无 KEY 的 Canvas 降级路径一直有「沿弧线流动的白色光点」，
-  // 但配了 KEY 接了合规底图后，弧线是静态折线图层，光点就消失了。
-  // 这里在三个地图容器上各叠一张透明 canvas，统一负责：
-  //   ① 有 KEY 路径补回流动光点（两条路径视觉一致）；
-  //   ② 以出口 IP / 本机为中心的一波波雷达波纹（伪 3D 神识扫描）；
-  //   ③ 每 5 秒渐显一批新坐标点，只在覆盖层绘制、绝不刷新底图几何。
-  // 合规：覆盖层只画应用自有数据（IP 散点 / 连线 / 本机装饰环），
-  // 不绘制任何国界、海岸线或行政区划边界，边界一律以官方底图为准。
-  var FX = {
-    IDS: { world: 'worldFx', cn: 'cnFx', geo: 'geoFx' },
-    REVEAL_MS: 5000,   // 每 5 秒投放一批新坐标点
-    REVEAL_N: 5,       // 每批最多 5 个
-    LIFE_MS: 4200,     // 单个点存活时长
-    MAX_DOTS: 240,     // 光点数量上限，控制每帧成本
-    RINGS: 3           // 同时存在的雷达波纹数
-  };
-  function fxCanvas(which) { return $(FX.IDS[which]); }
-  function fxSetup(which) {
-    var c = fxCanvas(which); if (!c) return null;
-    var dpr = window.devicePixelRatio || 1;
-    var w = c.clientWidth || 600, h = c.clientHeight || 340;
-    var pw = Math.round(w * dpr), ph = Math.round(h * dpr);
-    // 只有尺寸真的变了才重置画布（重置会清空并触发一次全量重绘）
-    if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
-    var ctx = c.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { c: c, ctx: ctx, w: w, h: h, dpr: dpr };
-  }
-  // GCJ-02 经纬度 → 当前激活图层的容器像素。
-  // 有 KEY 时优先用各引擎原生投影（随 SDK 缩放 / 平移一起移动）；
-  // 任一环节不支持或抛错，回退到与 Canvas 降级路径一致的等距投影。
-  function fxProject(which, lat, lng, s, home) {
-    var b = which === 'cn' ? CN_BOUNDS : worldCenteredBounds(home);
-    var fallback = proj(lat, unwrapTo(lng, home.lng), b, s.w, s.h);
-    if (!S.tmapReady) return fallback;
-    try {
-      var m = which === 'geo' ? S.geoMap : (which === 'cn' ? S.cn : S.world);
-      var eng = mapEngineOf(providerById(S.mapProvider));
-      var p = eng.project ? eng.project(nativeOf(m), lat, lng) : null;
-      if (p && isFinite(p.x) && isFinite(p.y)) return [p.x, p.y];
-    } catch (e) {}
-    return fallback;
-  }
-  // 2.0.0 返工：每帧清掉非激活图层的 fx canvas 旧帧。
-  // 原实现只清当前激活层，切换 mapMode 或底图加载后，其它层的
-  // 最后一帧会残留在 z-index 1103 的覆盖层上，视觉上「卡在上方图层」。
-  function fxClearInactive(which) {
-    Object.keys(FX.IDS).forEach(function (k) {
-      if (k === which) return;
-      var c = fxCanvas(k); if (!c) return;
-      try { c.getContext('2d').clearRect(0, 0, c.width, c.height); } catch (e) {}
-    });
-  }
-  function fxActive() { return MAP_MODE_LAYERS[S.mapMode] ? S.mapMode : 'world'; }
-  function fxData(which) {
-    if (which === 'geo') return (S.geoData && S.geoData.regions) || [];
-    return ((which === 'cn' ? S.arcData.cn : S.arcData.world) || emptyArcs()).list;
-  }
-  // 每 5 秒从当前视图数据里挑一批「新坐标点」，按年龄渐显 → 停留 → 渐隐。
-  function fxPickReveal(which, now) {
-    if (!S.fx.revealOn) { S.fx.reveal = []; return; }
-    if (now - (S.fx.revealAt || 0) < FX.REVEAL_MS) return;
-    S.fx.revealAt = now;
-    var list = fxData(which), picks = [];
-    for (var i = 0; i < list.length && picks.length < FX.REVEAL_N; i++) {
-      var r = list[(S.fx.cursor + i) % list.length];
-      if (r && r.lat != null && r.lng != null) picks.push({ lat: r.lat, lng: r.lng, born: now });
-    }
-    S.fx.cursor = (S.fx.cursor + FX.REVEAL_N) % Math.max(1, list.length);
-    S.fx.reveal = (S.fx.reveal || []).filter(function (p) { return now - p.born < FX.LIFE_MS; })
-      .concat(picks).slice(-FX.MAX_DOTS);
-  }
-  // 2.0.0 二次返工：流动光点必须严格落在 SDK 折线上。
-  // 旧实现用 bezierAt(g, t) 重新按「本机中心窗口」算经纬度，而 SDK 折线
-  // 用的是 worldSegs(full) 归一化到 [-180,180] 的采样点：跨日期变更线的
-  // 长弧两者经度窗口差 360°（实测美国西岸→中国 bezierAt 低到 -245.9°，
-  // 21 个采样点里 11 个超出合法窗口），再交给 SDK 投影就会甩到线外 ——
-  // 用户反馈「光球移动有了，但是位置不对，不在线上」。
-  // 这里直接复用 SDK 折线提交给 geometry 的同一批采样点，按 t 线性插值，
-  // 经纬度与 SDK 折线顶点完全一致，光点必然落在弧线上。
-  function fxArcPoint(g, t) {
-    var segs = (g && g.sdkSegs && g.sdkSegs.length) ? g.sdkSegs
-             : (g && g.segs && g.segs.length) ? g.segs : null;
-    if (!segs) return null;
-    var pts = [], i, j, s;
-    for (i = 0; i < segs.length; i++) {
-      s = segs[i];
-      for (j = 0; j < s.length; j++) pts.push(s[j]);
-    }
-    if (!pts.length) return null;
-    if (pts.length === 1) return { lat: pts[0].lat, lng: pts[0].lng };
-    var f = Math.max(0, Math.min(1, t)) * (pts.length - 1);
-    var lo = Math.floor(f), hi = Math.min(pts.length - 1, lo + 1), u = f - lo;
-    // seam 两侧经度差 360° 的相邻点不插值，直接取端点，避免光点横穿整幅地图
-    if (Math.abs(pts[hi].lng - pts[lo].lng) > 180) u = 0;
-    return { lat: pts[lo].lat + (pts[hi].lat - pts[lo].lat) * u,
-             lng: pts[lo].lng + (pts[hi].lng - pts[lo].lng) * u };
-  }
-  // 2.0.0 二次返工：SDK 路径光点只走引擎原生投影。
-  // fxProject() 的等距 fallback 与 SDK 底图的墨卡托投影不是同一坐标系，
-  // 一旦原生投影不可用，用它画出来的光点必然错位；此时宁可不画，也不
-  // 在地图上线外乱跑。投影来源写到 body dataset，供诊断 / 验收排查。
-  function fxSdkPoint(which, lat, lng, s, home) {
-    if (!S.tmapReady) return null;
-    try {
-      var m = which === 'geo' ? S.geoMap : (which === 'cn' ? S.cn : S.world);
-      var eng = mapEngineOf(providerById(S.mapProvider));
-      var p = eng.project ? eng.project(nativeOf(m), lat, lng) : null;
-      if (p && isFinite(p.x) && isFinite(p.y)) {
-        if (S.fxProjMode !== 'native') {
-          S.fxProjMode = 'native';
-          try { document.body.dataset.fxProjMode = 'native'; } catch (e) {}
-        }
-        return [p.x, p.y];
-      }
-    } catch (e) {}
-    if (S.fxProjMode !== 'off') {
-      S.fxProjMode = 'off';
-      try { document.body.dataset.fxProjMode = 'off'; } catch (e) {}
-    }
-    return null;
-  }
-  function drawFx() {
-    if (!S.fx || S.fx.on === false) return;
-    var which = fxActive(), s = fxSetup(which);
-    if (!s) return;
-    var ctx = s.ctx, now = Date.now();
-    var home = { lat: Number(S.home.lat) || 22.54, lng: Number(S.home.lng) || 114.06 };
-    fxClearInactive(which);
-    ctx.clearRect(0, 0, s.w, s.h);
-    // ① 雷达波纹：以出口 IP / 本机为中心，一圈圈向外扩散（椭圆压扁做伪 3D）。
-    //    2.0.0 二次返工：按用户要求「雷达效果直接去除，回滚到之前的效果」，
-    //    整块还原为 B6 之前（GA）的三层椭圆波纹，移除返工时新增的全部
-    //    附加装饰（辉光 / 扇形 / 亮弧 / 刻度 / 准星）。仍只画应用自有装饰，
-    //    不绘制任何国界、海岸线或行政区划边界，边界一律以官方底图为准。
-    if (S.fx.scan !== false) {
-      var hp = fxProject(which, home.lat, home.lng, s, home);
-      var span = Math.min(s.w, s.h) * 0.55;
-      for (var k = 0; k < FX.RINGS; k++) {
-        var ph = ((now / 2600) + k / FX.RINGS) % 1;
-        var r = 8 + span * ph, a = (1 - ph) * 0.42;
-        if (a <= 0.01) continue;
-        ctx.globalAlpha = a; ctx.strokeStyle = '#5db8ff'; ctx.lineWidth = 1.4;
-        ctx.beginPath(); ctx.ellipse(hp[0], hp[1], r, r * 0.62, 0, 0, Math.PI * 2); ctx.stroke();
-        ctx.globalAlpha = a * 0.5;
-        ctx.beginPath(); ctx.ellipse(hp[0], hp[1], r * 0.72, r * 0.45, 0, 0, Math.PI * 2); ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-    }
-    // ② 流动光点：只补「有 KEY」的 SDK 路径（无 KEY 时 Canvas 已画，避免双份）。
-    //    2.0.0 二次返工：光点取 SDK 折线的同一批采样点（fxArcPoint）并走
-    //    引擎原生投影（fxSdkPoint），严格贴合弧线、不会甩到线外。
-    //    所有点合成一个 path 一次 fill，不逐点 fill、不重建任何 SDK geometry。
-    if (S.arcAnimate && S.tmapReady && which !== 'geo') {
-      var data = (which === 'cn' ? S.arcData.cn : S.arcData.world) || emptyArcs();
-      var t = (S.anim % 100) / 100, n = 0;
-      ctx.beginPath();
-      data.list.forEach(function (p) {
-        if (n++ >= FX.MAX_DOTS || !p.g) return;
-        var q = fxArcPoint(p.g, t);
-        if (!q) return;
-        var xy = fxSdkPoint(which, q.lat, q.lng, s, home);
-        if (!xy) return;
-        ctx.moveTo(xy[0] + 2.2, xy[1]);
-        ctx.arc(xy[0], xy[1], 2.2, 0, Math.PI * 2);
-      });
-      ctx.globalAlpha = 0.92; ctx.fillStyle = '#eaf6ff'; ctx.fill(); ctx.globalAlpha = 1;
-    }
-    // ③ 5 秒新坐标点：只在覆盖层渐显渐隐，不新增 / 不删除任何底图几何
-    fxPickReveal(which, now);
-    (S.fx.reveal || []).forEach(function (p) {
-      var age = (now - p.born) / FX.LIFE_MS;
-      if (age < 0 || age > 1) return;
-      var alpha = age < 0.18 ? age / 0.18 : (age > 0.72 ? (1 - age) / 0.28 : 1);
-      alpha = Math.min(1, alpha);
-      var xy = fxProject(which, p.lat, p.lng, s, home);
-      var rr = 3 + 7 * (1 - age);
-      ctx.globalAlpha = alpha * 0.28; ctx.fillStyle = '#7dd3fc';
-      ctx.beginPath(); ctx.arc(xy[0], xy[1], rr + 5, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = alpha; ctx.fillStyle = '#bae6fd';
-      ctx.beginPath(); ctx.arc(xy[0], xy[1], 2.4, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1;
-    });
-  }
+
   function hideMapLoading() {
     var el = $('mapLoading');
     if (el) el.classList.add('off');
@@ -2983,15 +2808,12 @@
   var canvasTimer = null;
   function startCanvasAnim() {
     if (canvasTimer) return;
+    // 60ms 一帧（~16fps）足够表达能量流动，不给低配设备加负担。
+    // 有 KEY 时底图 SDK 自己也在动，叠加层只需跟着重投影。
     canvasTimer = setInterval(function () {
       if (document.hidden) return;
       S.anim += 2;
-      // 2.0.0 B4：FX 覆盖层两条路径都逐帧更新（有 KEY 时补 SDK 缺失的
-      // 流动光点，无 KEY 时叠加雷达波纹与 5 秒新点）；只有无 KEY 路径需要
-      // 额外重绘 Canvas 散点，几何已由 drawMaps 缓存，不再重新计算。
-      // 60ms 一帧（~16fps）足够表达流动，不给低配设备加负担。
-      try { drawFx(); } catch (e) {}
-      if (!S.tmapReady) { drawCanvas('world'); drawCanvas('cn'); }
+      try { drawCanvas('world'); drawCanvas('cn'); } catch (e) {}
     }, 60);
   }
   function stopCanvasAnim() {
@@ -3001,29 +2823,16 @@
     var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
     var home = { lat: Number(S.home.lat) || 22.54, lng: Number(S.home.lng) || 114.06 };
     var changed = refreshArcData(home, force);
-    // 数据指纹未变时完全不碰地图：曲线多时反复重建 GPU 缓冲是卡顿主因
     if (!changed && !force) return;
-    if (S.tmapReady) {
-      // 2.0.0 返工：FX 覆盖层定时器必须常驻。原来这里 stop 掉，
-      // 配了 KEY 之后 drawFx() 不再逐帧执行：流动光点消失、
-      // 雷达最后一帧残留并浮在底图上层（用户反馈的「卡在上方图层」）。
-      drawTMaps(home);
-    } else {
-      drawCanvas('world'); drawCanvas('cn');
-    }
+    drawCanvas('world'); drawCanvas('cn');
     S.redraws++;
     S.lastDrawMs = ((window.performance && performance.now) ? performance.now() : Date.now()) - t0;
-    // 供自动化验收读取：确认弧线确实交给了地图 SDK，而不是只算了没画
     try {
       document.body.dataset.arcDrawn = String(S.arcDrawn);
       document.body.dataset.arcMerged = String(S.arcMerged);
       document.body.dataset.arcSkipped = String(S.arcSkipped);
       document.body.dataset.arcNear = String(S.arcNear);
       document.body.dataset.mapRedraws = String(S.redraws);
-      if (S.tmapReady && S.world && S.world.layer && S.world.layer.getGeometries) {
-        document.body.dataset.worldLines = String(S.world.layer.getGeometries().length);
-        document.body.dataset.cnLines = String(S.cn.layer.getGeometries().length);
-      }
     } catch (e) {}
   }
   function requestMapDraw(force) {
@@ -3126,18 +2935,13 @@
   }
   function setMapScroll(on) {
     S.mapScroll = on;
-    [S.world, S.cn, S.geoMap].forEach(function (m) {
+    if (!S.eng) return;
+    [S.world, S.cn].forEach(function (m) {
       if (!m) return;
-      try {
-        if (typeof m.setScrollable === 'function') m.setScrollable(on);
-      } catch (e) {}
+      try { S.eng.setScrollable(m, on); } catch (e) {}
     });
   }
-  function destroyGeoMap() {
-    try { if (S.geoMap && S.geoMap.destroy) S.geoMap.destroy(); } catch (e) {}
-    S.geoMap = S.geoMarks = null;
-    $('geoWrap').classList.remove('tmap-on');
-  }
+  function destroyGeoMap() { $('geoWrap').classList.remove('tmap-on'); }
   function openDrawer(id) {
     $(id).classList.add('on'); $('mask').classList.add('on');
     setMapScroll(false);
@@ -3620,7 +3424,6 @@
       odpStatus('已新建：' + (r.path || name));
     }).catch(function (e) { odpStatus('新建失败：' + e.message, true); });
   }
-
   function saveSummaryDir(dir) {
     if (!dir) { toast('没有拿到目录，请重新选择'); return; }
     // 路径一律交给后端四层校验，前端不信任选择器回传。
@@ -3787,7 +3590,7 @@
           : '自定义接口') + '</span></div>' +
         '<div class="kv"><b>坐标系</b><span>' + esc(p.coord || '—') + '</span></div>' +
         '<div class="kv"><b>兼容引擎</b><span>' +
-          esc((MAP_ENGINES[p.engine] || MAP_ENGINES.tmap).label) + '</span></div>' +
+          esc(engLabel(p.engine)) + '</span></div>' +
         '<div class="field"><label>' + esc(p.key_label || 'key') +
           '（仅存本机）</label><input type="text" data-mk="' + esc(p.id) +
           '" value="' + esc(k) + '" placeholder="' + esc(ph) + '"></div>' +
@@ -3800,7 +3603,7 @@
     if (!l.length) return '<p class="hint" style="margin:6px 0 0">尚未添加自定义接口。可指向四家官方 SDK 地址，或你自建的合规代理。</p>';
     return l.map(function (c) {
       return '<div class="prov-custom-row"><div><b>' + esc(c.name) + '</b><span>' +
-        esc((MAP_ENGINES[c.engine] || MAP_ENGINES.tmap).label) + ' · ' +
+        esc(engLabel(c.engine)) + ' · ' +
         esc(urlHost(c.sdk)) + '</span></div><div>' +
         '<button type="button" class="btn sm" data-act="edit" data-cid="' + esc(c.id) + '">编辑</button> ' +
         '<button type="button" class="btn sm ghost" data-act="del" data-cid="' + esc(c.id) + '">删除</button>' +
@@ -3809,9 +3612,9 @@
   }
   function mapServiceFormHtml(c) {
     c = c || {};
-    var opts = Object.keys(MAP_ENGINE_IDS).map(function (k) {
+    var opts = Object.keys(window.IPSENSE_MAP.ENGINES).map(function (k) {
       return '<option value="' + k + '"' + ((c.engine || 'tmap') === k ? ' selected' : '') +
-        '>' + esc(MAP_ENGINES[k].label) + '</option>';
+        '>' + esc(engLabel(k)) + '</option>';
     }).join('');
     function f(k, label, ph, type) {
       return '<div class="field"><label>' + label + '</label><input type="' + (type || 'text') +
@@ -3899,7 +3702,7 @@
         if (!o.name) { toast('请填写接口名称'); return; }
         if (!/^https?:\/\//i.test(o.sdk)) { toast('SDK 地址必须以 http(s):// 开头'); return; }
         if (o.sdk.indexOf('{key}') < 0) { toast('SDK 地址必须包含 {key} 占位符'); return; }
-        if (!MAP_ENGINE_IDS[o.engine]) { toast('请选择兼容引擎'); return; }
+        if (!window.IPSENSE_MAP.ENGINES[o.engine]) { toast('请选择兼容引擎'); return; }
         if (/google|gstatic|openstreetmap|mapbox|bing\.com|apple|leaflet|carto/i.test(o.sdk)) {
           toast('合规限制：禁止接入未获资质的地图来源'); return;
         }
@@ -4192,7 +3995,9 @@
       '<div class="settings-pane on" data-pane="data">' +
       '<div class="form-group"><h3>数据来源</h3><p class="hint">采集器在点右上角「保存配置」后自动重载，无需重启应用。' +
       '路由器请把 syslog 指向本机 UDP 端口；也可把日志文件放进导入目录。</p>' +
-      '<p class="hint">OpenWrt 版按目标机真实通道采集：连接跟踪、系统日志（logread）、ubus 与网卡计数器。fnOS 专有的 auth.log / nginx combined / TRIMEVENT 在本机不存在，对应开关已移除。只观测，不改防火墙、不改 dnsmasq 配置。</p>' +
+      '<p class="hint">OpenWrt 版按目标机真实通道采集：连接跟踪、系统日志（logread）、ubus 与网卡计数器。' +
+      'fnOS 专有的 auth.log / nginx combined / TRIMEVENT 在本机不存在，对应开关已移除。' +
+      '只观测，不改防火墙、不改 dnsmasq 配置。</p>' +
       sw('owrt_conntrack', '连接跟踪 · /proc/net/nf_conntrack', '只读 IPv4 / IPv6 连接表，同一连接 5 分钟内只记一次') +
       sw('owrt_logread', '系统日志 · logread', '解析 dropbear / dnsmasq / kernel / hostapd / netifd 等事件') +
       sw('owrt_samba', 'Samba 局域网事件', 'nmbd / smbd 广播日志，默认关闭以免污染公网排名') +
@@ -4202,7 +4007,6 @@
       fld('inbox_dir', '路由器日志导入目录', 'text', '放入 .log / .txt 文件即自动解析；OpenWrt 默认 /etc/ipsense/inbox') +
       fld('owrt_web_log', 'Web 访问日志路径（可选）', 'text', '若设备上另有 combined 格式日志可填绝对路径；留空则不启用 Web 源。') +
       sw('lan_separate', '内网设备单独归类', '局域网访问不计入公网排名与地图，但仍保留在记录表') +
-      '<p class="hint">当前目标机实测：logread 1244 行（kernel 659 / dropbear 109 / dnsmasq 79 / netifd 51）、nf_conntrack 9 行（含 2 条 IPv6）、ubus 48 个对象。设备处于 NAT 后的虚拟机位置时，公网来访事件会很少，属网络位置所致。</p>' +
       '<p class="hint">数据源由 OpenWrt 采集适配层提供，配置保存后自动重载。' +
       ' · 局域网设备 ' + num(sources && sources.lan ? sources.lan.count : 0) + ' 条</p>' +
       '</div>' +
@@ -4265,9 +4069,7 @@
       '动效覆盖层只画应用自有数据（IP 点 / 连线 / 本机装饰环），不绘制任何边界。' +
       '页面切到后台自动暂停刷新，回到前台立即补一次。' +
       '诊断面板可看当前绘制条数、合并 / 省略数量与重绘耗时。</p>' +
-      sw('map_fx', '地图动效覆盖层', '总开关：关闭后不再有任何逐帧绘制，低配设备可关') +
-      sw('map_fx_scan', '出口 IP 雷达波纹', '以本机 / 出口 IP 为中心一圈圈向外扩散的椭圆波纹') +
-      sw('map_fx_reveal', '每 5 秒渐显新坐标点', '只在覆盖层渐显渐隐，不新增 / 不删除底图几何') +
+      sw('map_fx', '连线能量流动', '总开关：关闭后不再逐帧绘制连线动效，低配设备可关') +
       '</div>' +
       '<div style="margin:14px 0 4px;padding:12px;border:1px solid var(--line);border-radius:10px">' +
       '<h3 style="margin:0 0 8px">本机位置</h3>' +
@@ -4486,15 +4288,13 @@
     S.arcLimit = Math.max(5, Math.min(60, Number(S.cfg.map_arc_limit) || 16));
     S.arcBend = Math.max(0.04, Math.min(0.28, Number(S.cfg.map_arc_bend) || 0.12));
     S.arcAnimate = S.cfg.map_arc_animate !== false;
-    // 2.0.0 B4：动效覆盖层三个开关（默认全开，关掉即零逐帧绘制）
+    // 2.0：动效只剩「连线能量流动」一个总开关。
+    // 雷达波纹已按用户要求删除，5 秒新点投放随旧 FX 覆盖层一起移除。
     S.fx.on = S.cfg.map_fx !== false;
-    S.fx.scan = S.cfg.map_fx_scan !== false;
-    S.fx.revealOn = S.cfg.map_fx_reveal !== false;
     // 2.0.0 返工：默认卫星影像，仅显式选「矢量底图」才回退；
     // 卫星走官方 features:['base']，不叠加国界 / 省界标注。
     S.mapBase = S.cfg.map_base === 'vector' ? 'vector' : 'satellite';
-    // 2.0.0 返工：动效总开关真正启停逐帧定时器；
-    // 定时器从启动起常驻，不再被「底图加载完成」停掉。
+    // 动效总开关真正启停逐帧定时器；从启动起常驻，不被「底图加载完成」停掉
     if (S.fx.on) startCanvasAnim(); else stopCanvasAnim();
   }
   function collectConfig() {
@@ -4740,6 +4540,8 @@
       if (hit) el.value = v;
     });
     S.liveScope = $('liveScope').value || '';
+    // 2.0.0：折叠同类开关恢复（缺省开启）
+    if (typeof p.recFold === 'boolean') S.recFold = p.recFold;
     // 1.1.21：地图模式与筛选设定同一份偏好，下次打开保持上次选的那张图
     if (p.mapMode) setMapMode(p.mapMode, false);
     if (p.range) {
@@ -5099,7 +4901,8 @@
     if (!drawerOpen() && !S.zoomOn &&
         !$('ordersMask').classList.contains('on') &&
         !$('aboutMask').classList.contains('on') &&
-        !$('sponsorMask').classList.contains('on')) setMapScroll(true);
+        !$('sponsorMask').classList.contains('on') &&
+        !$('wechatMask').classList.contains('on')) setMapScroll(true);
   }
   function appendPreset(idx) {
     var add = NOTE_PRESETS[idx]; if (!add) return;
@@ -5145,12 +4948,14 @@
   // ---- 1.1.18 · 关于弹窗 ----
   function openAbout() {
     closeSponsor();
+    closeWechat();
     $('aboutMask').classList.add('on');
     $('aboutCard').setAttribute('aria-hidden', 'false');
     setMapScroll(false);
   }
   function closeAbout() {
     closeSponsor();
+    closeWechat();
     $('aboutMask').classList.remove('on');
     $('aboutCard').setAttribute('aria-hidden', 'true');
     if (!drawerOpen() && !S.zoomOn) setMapScroll(true);
@@ -5160,19 +4965,60 @@
   // 旧版把二维码塞在关于卡片里展开，卡片会撑出滚动条、标题被滚出视野，
   // 图片也只有 210px。现在单独弹一层，放大到约 460px，关于页保持原样。
   function openSponsor() {
+    resetSponsorAck();
     $('sponsorMask').classList.add('on');
     $('sponsorBox').setAttribute('aria-hidden', 'false');
   }
   function closeSponsor() {
+    resetSponsorAck();
     $('sponsorMask').classList.remove('on');
     $('sponsorBox').setAttribute('aria-hidden', 'true');
+  }
+
+  // ---- 2.0.2 · 首次启动自动弹「关于 + 打赏码」+ 已打赏二次确认 ----
+  // 每次打开软件都自动弹「关于」与打赏码；用户点「我已打赏」并二次确认后
+  // 写 localStorage 标记，之后不再自动弹（仍可从「关于」手动进入）。
+  // 关闭 / ESC / 点遮罩只是本次收起，不写标记，下次打开照常弹。
+  var SPONSOR_ACK_KEY = 'ipsense.sponsorAck';
+  function sponsorAcked() { return lsGet(SPONSOR_ACK_KEY, '') === '1'; }
+  function resetSponsorAck() {
+    var b = $('btnSponsorAck'), c = $('sponsorAckConfirm');
+    if (b) b.hidden = false;
+    if (c) c.hidden = true;
+  }
+  function askSponsorAck() {
+    var b = $('btnSponsorAck'), c = $('sponsorAckConfirm');
+    if (b) b.hidden = true;
+    if (c) c.hidden = false;
+  }
+  function confirmSponsorAck() {
+    lsSet(SPONSOR_ACK_KEY, '1');
+    resetSponsorAck();
+    closeSponsor();
+    toast('已确认：以后打开软件不再自动弹出关于与打赏码');
+  }
+  function autoShowAboutOnce() {
+    if (sponsorAcked()) return;
+    openAbout();
+    openSponsor();
+  }
+
+  // ---- 2.0.1 · 微信公众号二维码独立放大弹层 ----
+  // 与投喂弹层同一套结构与交互（点空白 / 关闭 / ESC 收起），只是图更宽。
+  function openWechat() {
+    $('wechatMask').classList.add('on');
+    $('wechatBox').setAttribute('aria-hidden', 'false');
+  }
+  function closeWechat() {
+    $('wechatMask').classList.remove('on');
+    $('wechatBox').setAttribute('aria-hidden', 'true');
   }
 
   // ---- 2.0.0 B2：主界面平级 tab ----
   // 地图 SDK 容器必须始终有真实宽高，所以四个 view 用 CSS grid 叠加，
   // 只切 active 的透明度 / 可见性，绝不用 display:none（1.1.21 白屏坑）。
   // 「单页滚动」把 .views 退回块级流，四个 view 依次铺开，等于旧版布局。
-  var VIEW_IDS = ['overview', 'analysis', 'records', 'tools'];
+  var VIEW_IDS = ['overview', 'analysis', 'records', 'net', 'tools'];
   function lsGet(k, d) {
     try { return localStorage.getItem(k) || d; } catch (e) { return d; }
   }
@@ -5202,8 +5048,13 @@
     // 切回态势总览时容器尺寸没变（grid 叠加），无需重建 SDK；
     // 仍触发一次 resize，兼容 SDK 在隐藏期间暂停了布局计算。
     if (v === 'overview' && S.tmapReady) {
-      try { S.world.resize(); S.cn.resize(); if (S.geoMap) S.geoMap.resize(); }
+      try { if (S.eng) { S.eng.resize(S.world); S.eng.resize(S.cn); } }
       catch (e) {}
+    }
+    // 连接与流量页：切进来立刻取一轮，切走即停（loadNet 内部再判一次）
+    if (v === 'net' && typeof loadNet === 'function') {
+      NET.lastLight = 0; NET.lastHeavy = 0;
+      loadNet(true);
     }
   }
   function initMainTabs() {
@@ -5244,8 +5095,459 @@
     };
   }
 
+  // ===================================================================
+  // 连接与流量观测（第 5 个主 tab）
+  // -------------------------------------------------------------------
+  // 数据全部来自后端只读接口：/api/net/status、/api/net/procs、
+  // /api/net/conns、/api/net/usage。红线：只观测，不封禁、不改防火墙、
+  // 不自动处置 —— 前端不提供任何处置入口，也不显示封禁计数。
+  // 「疑似异常 / 威胁」两个子 tab 只是把后端与 events 表交叉出来的
+  // scan / attack 判定筛出来，前端不做任何判定。
+  // ===================================================================
+  var NET = { tab: 'active', rng: '24h', procsOpen: false,
+              lastLight: 0, lastHeavy: 0, sig: '', usageSig: '', cap: null,
+              // 2.0.1：选中的流量桶（按桶起始时间戳），null = 未选中
+              pick: null, usagePts: [], usageMax: 0, usageBucket: 3600 };
+
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    var u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return (i === 0 ? n.toFixed(0) : n.toFixed(1)) + ' ' + u[i];
+  }
+  function fmtRate(n) { return fmtBytes(n) + '/s'; }
+  function netDirLabel(d) {
+    return { out: '出站', 'in': '入站', lan: '内网', fwd: '转发' }[d] || (d || '—');
+  }
+  function netStateLabel(r) {
+    if (r.active) return ['正在通信', 'on'];
+    var s = String(r.state || '').toUpperCase();
+    if (/TIME_WAIT|CLOSE|FIN_WAIT|LAST_ACK/.test(s)) return ['已断开', 'off'];
+    if (/SYN/.test(s)) return ['连接中', 'mid'];
+    if (s === 'ESTABLISHED') return ['空闲', 'idle'];
+    return [s || '—', 'idle'];
+  }
+  // 容器 / 进程 / 未知 三种图标：内联 SVG，不依赖任何图标字体或外部资源
+  function netIcon(kind) {
+    if (kind === 'container') {
+      return '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.2 14 4.4v7.2L8 14.8 2 11.6V4.4z" ' +
+        'fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>' +
+        '<path d="M2 4.4 8 7.6l6-3.2M8 7.6v7.2" fill="none" stroke="currentColor" ' +
+        'stroke-width="1.3" stroke-linejoin="round"/></svg>';
+    }
+    if (kind === 'process') {
+      return '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2" ' +
+        'fill="none" stroke="currentColor" stroke-width="1.3"/>' +
+        '<path d="M4.6 6.4 6.8 8l-2.2 1.6M8 9.8h3.2" fill="none" stroke="currentColor" ' +
+        'stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    }
+    return '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" ' +
+      'stroke="currentColor" stroke-width="1.3" stroke-dasharray="2.4 2.2"/>' +
+      '<path d="M8 5.2v3.6M8 10.9v.2" fill="none" stroke="currentColor" ' +
+      'stroke-width="1.5" stroke-linecap="round"/></svg>';
+  }
+
+  function renderNetProcs(d) {
+    var box = $('netProcList'); if (!box) return;
+    var rows = (d && d.rows) || [];
+    var tot = $('netProcTotal');
+    if (tot) tot.textContent = rows.length ? ('合计 ' + fmtRate(d.total_rate || 0)) : '暂无连接';
+    if (!rows.length) { box.innerHTML = '<div class="empty">当前没有可归属的连接</div>'; return; }
+    box.innerHTML = rows.map(function (p) {
+      var pct = Math.max(0, Math.min(100, Math.round((p.share || 0) * 100)));
+      var rate = p.idle
+        ? '<span class="np-idle">空闲</span>'
+        : ('<span class="np-down">↓ ' + esc(fmtRate(p.down_rate)) + '</span>' +
+           '<span class="np-up">↑ ' + esc(fmtRate(p.up_rate)) + '</span>');
+      var tip = (p.kind === 'container' ? '容器' : (p.kind === 'process' ? '进程' : '无法归属')) +
+        (p.image ? ' · 镜像 ' + p.image : '') + (p.comm ? ' · 进程 ' + p.comm : '');
+      return '<div class="np-row" title="' + esc(tip) + '">' +
+        '<span class="np-ico is-' + esc(p.kind) + '">' + netIcon(p.kind) + '</span>' +
+        '<span class="np-name">' + esc(p.name) +
+          (p.pid ? ' <i>#' + esc(p.pid) + '</i>' : '') + '</span>' +
+        '<span class="np-bar"><i style="width:' + pct + '%"></i></span>' +
+        '<span class="np-rate">' + rate + '</span>' +
+        '<span class="np-conns">' + num(p.conns) + ' 连</span>' +
+      '</div>';
+    }).join('');
+  }
+
+  function renderNetConns(d) {
+    var body = $('netConnBody'); if (!body) return;
+    var rows = (d && d.rows) || [];
+    var c = (d && d.counts) || {};
+    if ($('netCntActive')) $('netCntActive').textContent = num(c.active || 0);
+    if ($('netCntAll')) $('netCntAll').textContent = num(c.all || 0);
+    if ($('netCntSuspect')) $('netCntSuspect').textContent = num(c.suspect || 0);
+    if ($('netCntThreat')) $('netCntThreat').textContent = num(c.threat || 0);
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="10" class="empty">' +
+        (NET.tab === 'threat' ? '当前没有命中认证攻击判定的连接'
+          : (NET.tab === 'suspect' ? '当前没有命中扫描探测判定的连接'
+            : (NET.tab === 'active' ? '当前没有正在传输数据的连接' : '暂无连接'))) +
+        '</td></tr>';
+      return;
+    }
+    body.innerHTML = rows.map(function (r) {
+      var st = netStateLabel(r);
+      var vtag = r.verdict === 'attack'
+        ? '<span class="tag tag-red">威胁</span>'
+        : (r.verdict === 'scan' ? '<span class="tag tag-amber">疑似异常</span>' : '');
+      var flow = '';
+      if (r.down_rate > 0) flow += '<span class="nf-down">↓ ' + esc(fmtRate(r.down_rate)) + '</span>';
+      if (r.up_rate > 0) flow += '<span class="nf-up">↑ ' + esc(fmtRate(r.up_rate)) + '</span>';
+      if (!flow) flow = '<span class="nf-none">—</span>';
+      var proc = r.kind === 'unknown'
+        ? '<span class="npr-none">—</span>'
+        : ('<span class="npr-ico is-' + esc(r.kind) + '">' + netIcon(r.kind) + '</span>' +
+           esc(r.proc) + (r.pid ? ' <i>#' + esc(r.pid) + '</i>' : ''));
+      var cls = (r.verdict === 'attack' ? ' is-threat'
+                 : (r.verdict === 'scan' ? ' is-suspect' : ''));
+      return '<tr class="' + cls.trim() + '">' +
+        '<td><span class="net-dir is-' + esc(r.dir) + '">' + esc(netDirLabel(r.dir)) +
+          '</span>' + vtag + '</td>' +
+        '<td>' + esc(r.category || '其他') + '</td>' +
+        '<td class="mono">' + esc(String(r.proto || '').toUpperCase()) + '</td>' +
+        '<td class="mono">' + esc(r.laddr || '') + '</td>' +
+        '<td class="mono">' + esc(r.raddr || '') + '</td>' +
+        '<td>' + esc(r.geo || '—') + '</td>' +
+        '<td class="mono net-flow">' + flow + '</td>' +
+        '<td>' + num(r.conns) + ' 连</td>' +
+        '<td><span class="net-state is-' + st[1] + '">' + esc(st[0]) + '</span></td>' +
+        '<td class="net-proc">' + proc + '</td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  function renderNetBanner(st) {
+    var el = $('netBannerText'), box = $('netBanner');
+    if (!el || !box) return;
+    var cap = (st && st.cap) || {};
+    NET.cap = cap;
+    box.classList.toggle('warn', !cap.conntrack);
+    if (!cap.conntrack) {
+      el.textContent = '降级运行：' + (cap.reason || '读不到连接跟踪表');
+      return;
+    }
+    var c = (st && st.counts) || {};
+    el.textContent = '只读观测中 · 连接 ' + num(c.conns || 0) + ' 条 / ' +
+      num(c.all || 0) + ' 组 · 进程 ' + num(st.procs || 0) + ' 个 · ' +
+      '实时速率 ' + fmtRate(st.total_rate || 0) + ' · 采样间隔 ' +
+      (st.interval || 2) + ' 秒';
+  }
+
+  function renderNetFoot(st) {
+    var ip = $('netFootIp');
+    if (ip) ip.textContent = '出口 IP · ' + ((S.cfg && S.cfg.home_ip) || '未定位');
+    var sp = $('netFootSample');
+    if (sp) sp.textContent = '采样间隔 · ' + ((st && st.interval) || 2) + ' 秒';
+    var tmEl = $('netFootTime');
+    if (tmEl) tmEl.textContent = '更新 · ' + (st && st.ts ? tm(st.ts) : '—');
+  }
+
+  // ---- 2.0.1 · 流量柱子点击：从下到上生长动画 + 显示该桶流量信息 ----
+  // 诉求：点击加一个从下到上的过渡动画，且点击任意一个柱子可以看见流量信息。
+  // 做法：柱子数据挂 data-*；点击时把该柱的上下行高度先归零、强制 reflow、
+  // 再恢复目标高度 —— 复用 .nc-stack i 的 height transition，得到自下而上的生长。
+  // 选中项记在 NET.pick（按桶时间戳），15 秒轮询重绘后仍能恢复高亮与信息条。
+  function growNetCol(col) {
+    if (!col) return;
+    var items = col.querySelectorAll('.nc-stack i');
+    if (!items.length) return;
+    var targets = [];
+    Array.prototype.forEach.call(items, function (el) { targets.push(el.style.height); });
+    col.classList.remove('grow');
+    Array.prototype.forEach.call(items, function (el) {
+      el.style.transition = 'none';
+      el.style.height = '0%';
+    });
+    void col.offsetWidth;                      // 强制 reflow，让下一帧 transition 生效
+    col.classList.add('grow');
+    Array.prototype.forEach.call(items, function (el, k) {
+      el.style.transition = '';
+      el.style.height = targets[k];
+    });
+  }
+  function applyNetPick() {
+    var box = $('netChart'), pick = $('netUsagePick');
+    if (!box) return;
+    var cols = box.querySelectorAll('.nc-col[data-i]');
+    var hit = null;
+    Array.prototype.forEach.call(cols, function (c) {
+      var on = NET.pick != null && Number(c.getAttribute('data-t')) === NET.pick;
+      c.classList.toggle('on', on);
+      if (on) hit = c;
+    });
+    if (!pick) return;
+    if (!hit) { pick.hidden = true; pick.innerHTML = ''; return; }
+    var t = Number(hit.getAttribute('data-t')) || 0;
+    var down = Number(hit.getAttribute('data-down')) || 0;
+    var up = Number(hit.getAttribute('data-up')) || 0;
+    var all = down + up;
+    var max = NET.usageMax || 0;
+    var b = NET.usageBucket || 3600;
+    pick.hidden = false;
+    // 重新触发一次入场动画（轮询重绘后也保持「弹出来」的观感）
+    pick.classList.remove('in');
+    void pick.offsetWidth;
+    pick.classList.add('in');
+    pick.innerHTML =
+      '<span class="pk-time">' + esc(tm(t)) + ' → ' + esc(tm(t + b)) + '</span>' +
+      '<span class="pk-down">↓ 下行 ' + esc(fmtBytes(down)) + '</span>' +
+      '<span class="pk-up">↑ 上行 ' + esc(fmtBytes(up)) + '</span>' +
+      '<span class="pk-all">合计 ' + esc(fmtBytes(all)) + '</span>' +
+      '<span class="pk-share">占峰值 ' + (max ? Math.round(all / max * 100) : 0) + '%</span>';
+  }
+  function bindNetPick() {
+    var box = $('netChart');
+    if (!box) return;
+    box.onclick = function (e) {
+      var t = e.target;
+      while (t && t !== box) {
+        if (t.classList && t.classList.contains('nc-col')) break;
+        t = t.parentNode;
+      }
+      if (!t || !t.classList || !t.classList.contains('nc-col')) return;
+      var ts = Number(t.getAttribute('data-t')) || 0;
+      // 再点同一根 = 取消选中
+      NET.pick = (NET.pick === ts) ? null : ts;
+      applyNetPick();
+      if (NET.pick != null) growNetCol(t);
+    };
+  }
+
+  function renderNetUsage(d) {
+    var box = $('netChart'), sum = $('netUsageSum'), hint = $('netUsageHint');
+    var pbox = $('netUsageProcs');
+    if (!box) return;
+    if (!d || !d.available) {
+      box.innerHTML = '<div class="empty">' +
+        esc((d && d.reason) || '流量用量不可用') + '</div>';
+      if (sum) sum.innerHTML = '';
+      if (hint) hint.textContent = '读不到连接跟踪表时无法累计用量；连接与进程归属仍按套接字表显示。';
+      if (pbox) pbox.innerHTML = '';
+      return;
+    }
+    var pts = d.points || [];
+    var max = 0;
+    pts.forEach(function (p) {
+      var t = (p.up || 0) + (p.down || 0);
+      if (t > max) max = t;
+    });
+    if (sum) {
+      sum.innerHTML = '<span class="nu-all">共 ' + esc(fmtBytes(d.total.all)) + '</span>' +
+        '<span class="nu-down">↓ ' + esc(fmtBytes(d.total.down)) + '</span>' +
+        '<span class="nu-up">↑ ' + esc(fmtBytes(d.total.up)) + '</span>' +
+        '<span class="nu-legend"><i class="lg-down"></i>下行 <i class="lg-up"></i>上行</span>';
+    }
+    if (!pts.length || max <= 0) {
+      box.innerHTML = '<div class="empty">所选范围内还没有累计用量</div>';
+      NET.usagePts = []; NET.usageMax = 0;
+    } else {
+      var step = Math.max(1, Math.ceil(pts.length / 6));
+      var cols = pts.map(function (p, i) {
+        var down = (p.down || 0), up = (p.up || 0);
+        var dh = Math.round(down / max * 1000) / 10;
+        var uh = Math.round(up / max * 1000) / 10;
+        var label = (i % step === 0) ? tm(p.t).slice(6) : '';
+        // 2.0.1：桶数据挂到 data-* 上，点击柱子时直接读，不再依赖 hover 的 title
+        return '<div class="nc-col" data-i="' + i + '" data-t="' + (p.t || 0) +
+          '" data-down="' + down + '" data-up="' + up + '" title="' +
+          esc(tm(p.t) + ' ↓ ' + fmtBytes(down) + ' ↑ ' + fmtBytes(up)) + '">' +
+          '<div class="nc-stack">' +
+            '<i class="nc-up" style="height:' + uh + '%"></i>' +
+            '<i class="nc-down" style="height:' + dh + '%"></i>' +
+          '</div>' +
+          '<span class="nc-x">' + esc(label) + '</span>' +
+        '</div>';
+      }).join('');
+      box.innerHTML = '<div class="nc-bars">' + cols + '</div>';
+      NET.usagePts = pts; NET.usageMax = max;
+    }
+    NET.usageBucket = d.bucket || 3600;
+    applyNetPick();
+    if (hint) {
+      var b = d.bucket || 3600;
+      hint.textContent = '每根柱 = ' + (b >= 3600 ? (b / 3600) + ' 小时'
+        : (b >= 60 ? (b / 60) + ' 分钟' : b + ' 秒')) +
+        ' · 只统计连接跟踪表里的增量，未被跟踪的流量不在其中 · 保留 ' +
+        (d.keep_days || 30) + ' 天';
+    }
+    if (pbox) {
+      var pr = d.procs || [];
+      pbox.innerHTML = pr.length
+        ? ('<div class="nup-head"><span>进程 / 容器</span><span>下行</span>' +
+           '<span>上行</span><span>合计</span><span>占比</span></div>' +
+           pr.map(function (p) {
+             return '<div class="nup-row">' +
+               '<span class="nup-name"><span class="npr-ico is-' + esc(p.kind) + '">' +
+                 netIcon(p.kind) + '</span>' + esc(p.name) + '</span>' +
+               '<span class="mono">↓ ' + esc(fmtBytes(p.down)) + '</span>' +
+               '<span class="mono">↑ ' + esc(fmtBytes(p.up)) + '</span>' +
+               '<span class="mono">' + esc(fmtBytes(p.all)) + '</span>' +
+               '<span>' + Math.round((p.share || 0) * 100) + '%</span>' +
+             '</div>';
+           }).join(''))
+        : '<div class="empty">所选范围内没有进程用量</div>';
+    }
+  }
+
+  function loadNetLight() {
+    return Promise.all([
+      settle(api('api/net/status'), 'net/status'),
+      settle(api('api/net/procs?limit=50'), 'net/procs'),
+      settle(api('api/net/conns?tab=' + NET.tab + '&limit=400'), 'net/conns')
+    ]).then(function (r) {
+      if (r[0].ok) { renderNetBanner(r[0].data.data); renderNetFoot(r[0].data.data); }
+      if (r[1].ok) renderNetProcs(r[1].data.data);
+      if (r[2].ok) renderNetConns(r[2].data.data);
+      else {
+        var b = $('netConnBody');
+        if (b) b.innerHTML = '<tr><td colspan="10" class="empty">连接明细读取失败：' +
+          esc((r[2].err && r[2].err.message) || '未知原因') + '</td></tr>';
+      }
+    });
+  }
+  function loadNetUsage() {
+    return settle(api('api/net/usage?rng=' + NET.rng + '&limit=12'), 'net/usage')
+      .then(function (r) {
+        if (r.ok) renderNetUsage(r.data.data);
+        else {
+          var box = $('netChart');
+          if (box) box.innerHTML = '<div class="empty">流量用量读取失败：' +
+            esc((r.err && r.err.message) || '未知原因') + '</div>';
+        }
+      });
+  }
+  // 只在「连接与流量」页可见时轮询，切走即停，避免后台标签页空转
+  function loadNet(force) {
+    if (S.mainView !== 'net') return;
+    var now = Date.now();
+    if (force || now - NET.lastLight >= 2000) { NET.lastLight = now; loadNetLight(); }
+    if (force || now - NET.lastHeavy >= 15000) { NET.lastHeavy = now; loadNetUsage(); }
+  }
+  function bindNet() {
+    var tabs = $('netTabs');
+    if (tabs) tabs.onclick = function (e) {
+      var b = e.target;
+      while (b && b !== tabs) {
+        if (b.getAttribute && b.getAttribute('data-tab')) break;
+        b = b.parentNode;
+      }
+      if (!b || !b.getAttribute || !b.getAttribute('data-tab')) return;
+      NET.tab = b.getAttribute('data-tab');
+      Array.prototype.forEach.call(tabs.querySelectorAll('button[data-tab]'), function (x) {
+        x.classList.toggle('on', x === b);
+      });
+      loadNetLight();
+    };
+    var seg = $('netUsageSeg');
+    if (seg) seg.onclick = function (e) {
+      var b = e.target;
+      while (b && b !== seg) {
+        if (b.getAttribute && b.getAttribute('data-rng')) break;
+        b = b.parentNode;
+      }
+      if (!b || !b.getAttribute || !b.getAttribute('data-rng')) return;
+      NET.rng = b.getAttribute('data-rng');
+      NET.pick = null;                 // 2.0.1：换范围后旧桶不存在，清掉选中
+      Array.prototype.forEach.call(seg.querySelectorAll('button[data-rng]'), function (x) {
+        x.classList.toggle('on', x === b);
+      });
+      NET.lastHeavy = 0;
+      loadNetUsage();
+    };
+    bindNetPick();                     // 2.0.1：柱子点击 → 生长动画 + 流量信息
+    var btn = $('netUsageProcBtn');
+    if (btn) btn.onclick = function () {
+      NET.procsOpen = !NET.procsOpen;
+      var box = $('netUsageProcs');
+      if (box) box.hidden = !NET.procsOpen;
+      btn.textContent = NET.procsOpen ? '收起进程明细' : '进程明细';
+    };
+  }
+
+  // ---- 2.0.1 · 所有切换栏的平滑滑动指示器（2026-12-11） ----
+  // 诉求：tab 栏切换要有平滑动画（所有切换栏都加）。
+  // 做法：每个切换栏注入一个绝对定位的 <i class="tab-glide">，跟随当前 .on 按钮的
+  // 矩形做 transform / 宽高过渡；按钮自身的激活底色改为透明，由指示器承载。
+  // 只有容器拿到 .has-glide 之后 CSS 才接管 —— JS 不可用或注入失败时，历史样式原样保留。
+  var GLIDE_SPEC = [
+    { id: 'mainTabs', sel: '.main-tab' },
+    { id: 'rangeSeg', sel: 'button[data-r]' },
+    { id: 'mapModeSeg', sel: 'button[data-mode]' },
+    { id: 'trendLegend', sel: 'button[data-k]' },
+    { id: 'netUsageSeg', sel: 'button[data-rng]' },
+    { id: 'netTabs', sel: 'button[data-tab]' },
+    { id: 'ordersTabs', sel: '.orders-tab', line: true }
+  ];
+  var glideBoxes = [];
+  function glideSync(box, instant) {
+    if (!box || !box.el || !box.g) return;
+    var el = box.el, g = box.g, btn = null;
+    var list = el.querySelectorAll(box.sel);
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].classList.contains('on')) { btn = list[i]; break; }
+    }
+    // 主 tab 在「单页滚动」布局下是 display:none，量不到矩形就收起指示器
+    if (!btn || !btn.offsetWidth || !btn.offsetHeight) { g.classList.remove('on'); return; }
+    var x = btn.offsetLeft, y = btn.offsetTop, w = btn.offsetWidth, h = btn.offsetHeight;
+    if (box.line) { y = y + h - 2; h = 2; }     // 提交单四区是下划线式
+    if (instant) g.classList.add('instant');
+    g.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    g.style.width = w + 'px';
+    g.style.height = h + 'px';
+    g.classList.add('on');
+    if (instant) {
+      // 首帧不带过渡，避免从 (0,0) 滑过来
+      setTimeout(function () { g.classList.remove('instant'); }, 40);
+    }
+  }
+  function glideSyncAll(instant) {
+    for (var i = 0; i < glideBoxes.length; i++) glideSync(glideBoxes[i], instant);
+  }
+  function initTabGlide() {
+    if (!document.createElement) return;
+    GLIDE_SPEC.forEach(function (sp) {
+      var el = $(sp.id);
+      if (!el || !el.querySelectorAll) return;
+      if (el.querySelector('.tab-glide')) return;         // 幂等
+      var g = document.createElement('i');
+      g.className = 'tab-glide';
+      g.setAttribute('aria-hidden', 'true');
+      el.insertBefore(g, el.firstChild);
+      el.classList.add('has-glide');
+      var box = { el: el, g: g, sel: sp.sel, line: !!sp.line };
+      glideBoxes.push(box);
+      // 点击后 .on 立即变化，下一帧再量一次矩形（等布局稳定）
+      el.addEventListener('click', function () {
+        requestAnimationFrame(function () { glideSync(box, false); });
+        setTimeout(function () { glideSync(box, false); }, 60);
+      });
+      // 程序化改 .on（setMapMode / applyUiPref / renderOrders / 计数角标变宽）也跟一次
+      try {
+        var mo = new MutationObserver(function (muts) {
+          for (var k = 0; k < muts.length; k++) {
+            if (muts[k].target === g) continue;         // 指示器自身的样式变更不回流
+            glideSync(box, false);
+            break;
+          }
+        });
+        mo.observe(el, { attributes: true, subtree: true, childList: true, characterData: true });
+      } catch (e) {}
+    });
+    glideSyncAll(true);
+    window.addEventListener('resize', function () { glideSyncAll(false); });
+    // 布局切换（Tab 分布 / 单页滚动）会改主 tab 的可见性
+    var bl = $('btnLayout');
+    if (bl) bl.addEventListener('click', function () {
+      setTimeout(function () { glideSyncAll(false); }, 60);
+    });
+  }
+
   function bind() {
-    bindCanvasPicks();
+    // 2.0：world / cn 画布的点击与悬停由 map/energy.js 的 EnergyLayer 接管，
+    // 事件在 energyLayer() 首次创建时挂载（bindEnergyEvents），这里不再单独绑定。
     bindMapMode();
     // 1.0.12：设置 / 画像抽屉与放大面板都是模态，滚轮不能穿透去缩放底下的地图，
     // 所以注册在 window 捕获阶段且早于地图 SDK，配合 passive:false 才能 preventDefault；
@@ -5299,14 +5601,15 @@
     renderHeatLegends();
     renderGeoLegend();
     // 1.1.3：点卡片头部 / 展开按钮放大；点卡片内任一条目放大并直接下钻到该条目详情
+    // 2.0.1：五卡已改成「只显示标题的小卡片」，条目列表不再直接展示，
+    //        所以整张卡片任意位置都能点开（列表在放大面板里才渲染）。
     $('webCards').onclick = function (e) {
       var card = e.target.closest('.mini-card[data-dim]');
       if (!card) return;
       var dim = card.getAttribute('data-dim');
       var row = e.target.closest('.mini-row[data-name]');
       if (row) { openCardZoom(dim, card, row.getAttribute('data-name')); return; }
-      if (e.target.closest('.card-head') || e.target.closest('.mini-expand'))
-        openCardZoom(dim, card, '');
+      openCardZoom(dim, card, '');
     };
     $('zoomList').onclick = function (e) {
       var el = e.target.closest('.zoom-row[data-name]');
@@ -5327,6 +5630,8 @@
       if ($('noteMask').classList.contains('on')) { closeNoteDialog(); return; }
       // 1.1.19：二维码灯箱在最上层，ESC 先收它，关于页仍留在画面里
       if ($('sponsorMask').classList.contains('on')) { closeSponsor(); return; }
+      // 2.0.1：公众号二维码灯箱同理
+      if ($('wechatMask').classList.contains('on')) { closeWechat(); return; }
       // 1.1.28：密钥授权浮层打开时，ESC 先收浮层，提交单仍留在画面里
       if ($('ordersMask').classList.contains('on') && keyauthIsOpen()) { keyauthClose(); return; }
       if ($('ordersMask').classList.contains('on')) { closeOrders(); return; }
@@ -5341,24 +5646,6 @@
         if (el) openRegionProfile(el.getAttribute('data-region'),
                                   el.getAttribute('data-scope'));
       };
-    });
-    $('geoCanvas').addEventListener('click', function (e) {
-      var r = this.getBoundingClientRect();
-      var x = e.clientX - r.left, y = e.clientY - r.top, best = null, bd = 1e9;
-      (S.geoHits || []).forEach(function (p) {
-        var d = Math.sqrt((x - p.x) * (x - p.x) + (y - p.y) * (y - p.y));
-        if (d <= p.r + 6 && d < bd) { bd = d; best = p; }
-      });
-      if (best) openRegionProfile(best.name, best.scope || 'all');
-    });
-    $('geoCanvas').addEventListener('mousemove', function (e) {
-      var r = this.getBoundingClientRect();
-      var x = e.clientX - r.left, y = e.clientY - r.top, on = false;
-      (S.geoHits || []).forEach(function (p) {
-        var d = Math.sqrt((x - p.x) * (x - p.x) + (y - p.y) * (y - p.y));
-        if (d <= p.r + 6) on = true;
-      });
-      this.style.cursor = on ? 'pointer' : '';
     });
     $('rangeSeg').onclick = function (e) {
       var b = e.target.closest('button[data-r]'); if (!b) return;
@@ -5440,6 +5727,16 @@
       // 点遮罩空白处或图片外的舞台区域都收起；点二维码本身不收
       if (e.target === this || e.target.classList.contains('sponsor-stage')) closeSponsor();
     };
+    // 2.0.2：我已打赏 → 二次确认 → 写标记后不再自动弹
+    $('btnSponsorAck').onclick = askSponsorAck;
+    $('btnSponsorAckYes').onclick = confirmSponsorAck;
+    $('btnSponsorAckNo').onclick = resetSponsorAck;
+    // 2.0.1：公众号二维码弹层，交互与投喂弹层完全一致
+    $('btnWechat').onclick = openWechat;
+    $('wechatClose').onclick = closeWechat;
+    $('wechatMask').onclick = function (e) {
+      if (e.target === this || e.target.classList.contains('sponsor-stage')) closeWechat();
+    };
     // 1.1.20：改成事件委托，动态插入画像的「路径明细」行也能点击复制；
     // 关于弹窗里的群号 / GitHub 链接复用同一套 [data-copy]。
     document.addEventListener('click', function (e) {
@@ -5479,8 +5776,27 @@
       clearTimeout(qt); qt = setTimeout(function () { S.page = 1; loadHeavy(); }, 350);
     };
     $('recBody').onclick = function (e) {
+      // 2.0.0：点「展开 / 收起」只切换折叠态，不打开画像
+      var fb = e.target.closest ? e.target.closest('[data-fold]') : null;
+      if (fb) {
+        var i = fb.getAttribute('data-fold');
+        if (S.recOpen[i]) delete S.recOpen[i]; else S.recOpen[i] = true;
+        if (S.recData) renderRecords(S.recData);
+        return;
+      }
       var tr = e.target.closest('tr[data-ip]'); if (tr) openDetail(tr.getAttribute('data-ip'));
     };
+    // 2.0.0：折叠同类开关（偏好持久化，关掉即回到逐行）
+    var foldEl = $('fFold');
+    if (foldEl) {
+      foldEl.checked = S.recFold !== false;
+      foldEl.onchange = function () {
+        S.recFold = !!this.checked;
+        S.recOpen = {};
+        writeUiPref({ recFold: S.recFold });
+        if (S.recData) renderRecords(S.recData);
+      };
+    }
     $('btnPrev').onclick = function () { if (S.page > 1) { S.page--; loadHeavy(); } };
     $('btnNext').onclick = function () { S.page++; loadHeavy(); };
     $('btnExport').onclick = exportCsv;
@@ -5488,10 +5804,10 @@
       if (S.tmapReady) {
         try {
           S.world.resize(); S.cn.resize();
-          if (S.geoMap) S.geoMap.resize();
+          if (S.eng) { S.eng.resize(S.world); S.eng.resize(S.cn); }
         } catch (e) {}
       } else { S.bg = {}; requestMapDraw(true); }
-      if (!S.geoMap) drawGeoCanvas();
+      drawGeo();
     });
     $('trendSvg').addEventListener('mousemove', function (e) {
       var pts = this._pts || [], tip = $('chartTip');
@@ -5510,6 +5826,8 @@
     $('trendSvg').addEventListener('mouseleave', function () { $('chartTip').style.display = 'none'; });
     applyUiPref();   // 1.1.18：恢复上次的筛选设定（必须在 loadAll 之前）
     initMainTabs();  // 2.0.0 B2：平级 tab / 布局切换 / 工具卡入口
+    bindNet();       // 连接与流量：三张卡片的子 tab / 范围切换 / 进程明细
+    initTabGlide();  // 2.0.1：所有切换栏的平滑滑动指示器（须在全部 .on 就位之后）
   }
 
   // ---- 启动 ----
@@ -5527,6 +5845,9 @@
     bind();
     setMapState('off');
     initTMap('');
+    // 2.0.2：每次打开软件自动弹「关于 + 打赏码」；点「我已打赏」并二次确认后不再自动弹。
+    // 放在 bind() 之后，保证弹层事件已就绪；延迟到首帧之后，避免与加载遮罩抢焦点。
+    setTimeout(autoShowAboutOnce, 400);
     // 2.0.0 B4：首帧加载遮罩在首轮数据 / 底图就绪后淡出，6 秒兜底防卡死
     loadAll().then(hideMapLoading).catch(hideMapLoading);
     setTimeout(hideMapLoading, 6000);
@@ -5544,9 +5865,29 @@
       var hi = Math.max(5, Number(S.cfg.map_heavy_refresh) || 12) * 1000;
       if (now - lastLight >= li) { lastLight = now; loadLight(); }
       if (now - lastHeavy >= hi) { lastHeavy = now; loadHeavy(); }
+      // 连接与流量页：2 秒取一次连接与进程，15 秒取一次用量（内部自判间隔）
+      if (S.mainView === 'net') loadNet(false);
     }, 1000);
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) { lastLight = lastHeavy = Date.now(); loadAll(); }
+      if (!document.hidden) { lastLight = lastHeavy = Date.now(); loadAll(); loadNet(true); }
     });
   });
+})();
+
+/* 12-17 治本：流量总量改由网卡计数累计，不再依赖 conntrack acct。 */
+(function () {
+  var hintId = "netUsageHint";
+  function patch() {
+    var el = document.getElementById(hintId);
+    if (!el || el.__ipsenseIfaceHint) return;
+    if (el.textContent.indexOf("连接跟踪表里的增量") < 0) return;
+    el.__ipsenseIfaceHint = 1;
+    var days = (el.textContent.match(/保留\s*\d+\s*天/) || [""])[0];
+    el.textContent = "每根柱 = 按网卡收发字节累计（不依赖连接跟踪记账） · 进程明细仅在连接记账开启时可见 · " + days;
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { setTimeout(patch, 0); });
+  } else { patch(); }
+  var obs = new MutationObserver(function () { patch(); });
+  obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
 })();

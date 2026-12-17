@@ -1,5 +1,17 @@
 #!/bin/sh
-# post-upgrade: 升级后重启服务以套用新二进制
+# post-upgrade: 重启服务并刷新 LuCI 缓存（只管理自身服务）
 [ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
 [ -x /etc/init.d/ipsense ] && /etc/init.d/ipsense restart
+
+# 菜单 / ACL / 视图可能被升级覆盖，清缓存 + 重载 rpcd 让新版本立即生效
+rm -f /tmp/luci-indexcache.*.json 2>/dev/null
+[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd reload >/dev/null 2>&1
+
+LAN_IP="$(uci -q get network.lan.ipaddr 2>/dev/null)"
+[ -z "${LAN_IP}" ] && LAN_IP="<路由器LAN地址>"
+echo ""
+echo "  IP 动态感知 · 轻量版已升级"
+echo "  应用界面    http://${LAN_IP}:8099/"
+echo "  LuCI 入口   服务 → IP 动态感知（轻量版）"
+echo ""
 exit 0

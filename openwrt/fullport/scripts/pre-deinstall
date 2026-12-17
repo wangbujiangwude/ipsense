@@ -3,4 +3,9 @@
 [ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
 [ -x /etc/init.d/ipsense-full ] && /etc/init.d/ipsense-full stop
 [ -x /etc/init.d/ipsense-full ] && /etc/init.d/ipsense-full disable
+
+# 本包自带的 LuCI 菜单 / ACL / 视图随包文件一起被 apk 删除；
+# 这里只清缓存 + 重载 rpcd，避免残留菜单指向已不存在的页面。
+rm -f /tmp/luci-indexcache.*.json 2>/dev/null
+[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd reload >/dev/null 2>&1
 exit 0

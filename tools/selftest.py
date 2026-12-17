@@ -16,10 +16,10 @@ tmp = tempfile.mkdtemp(prefix="ipsense-test-")
 appdest = os.path.join(tmp, "app")
 var = os.path.join(tmp, "var")
 os.makedirs(os.path.join(appdest, "ui"), exist_ok=True)
-for f in os.listdir(UI):
-    s = os.path.join(UI, f)
-    if os.path.isfile(s):
-        shutil.copy(s, os.path.join(appdest, "ui", f))
+# 2.0：UI 拆出了 map/ 子目录（core/proj/landmask/engine/energy/bubbles），
+# gateway.render_index() 会按 MAP_FILES 逐个内联 → 必须整目录递归复制，
+# 否则自检一进 render_index() 就 FileNotFoundError。
+shutil.copytree(UI, os.path.join(appdest, "ui"), dirs_exist_ok=True)
 os.environ["TRIM_APPDEST"] = appdest
 os.environ["TRIM_PKGVAR"] = var
 sys.path.insert(0, SERVER)
@@ -138,17 +138,42 @@ except Exception as e:
 
 print("=== 6. 弧线渲染（1.0.5 重做） ===")
 js = open(os.path.join(UI, "app.js"), encoding="utf-8").read()
-check("贝塞尔弧线", "function arcControl" in js and "bezierAt" in js)
+# 2.0：地图实现已拆到 ui/map/ 下的独立文件，gateway 按 MAP_FILES 顺序内联。
+# 历史断言里「某函数在 app.js 里」现在要改成「在对应模块里」，这里统一读进来。
+_MAPDIR = os.path.join(UI, "map")
+
+
+def _rdmap(n):
+    return open(os.path.join(_MAPDIR, n), encoding="utf-8").read()
+
+
+_mcore = _rdmap("core.js")
+_mproj = _rdmap("proj.js")
+_mland = _rdmap("landmask.js")
+_meng = _rdmap("engine.js")
+_mener = _rdmap("energy.js")
+_mbub = _rdmap("bubbles.js")
+check("贝塞尔弧线",
+      "NS.arcControl = function" in _mproj and "NS.bezierAt = function" in _mproj and
+      "function arcPaths(from, to, scope)" in js)
 check("按省/国家合并来源", "function buildArcs" in js and "h.province" in js and "h.country" in js)
-check("弯曲幅度与距离成比例", "d.dist * bend" in js and "Math.max(1.2" not in js)
+check("弯曲幅度与距离成比例",
+      "d.dist * bend" in _mproj and "Math.max(1.2" not in _mproj)
 check("近距来源不画弧", "near += b.ips" in js and "arcNear" in js)
-check("近距来源只画点", "nearPts" in js and "styleId: 'near' + tier" in js)
+check("近距来源只画点",
+      "nearPts" in js and "EnergyLayer.prototype.setNear" in _mener and
+      "L.setNear(data.nearPts);" in js)
 check("整条弧线单段单色（1.0.11 取代渐隐分段）",
-      "g.segs = wrapSegs(full);" in js and
-      "styleId: 't' + b.tier," in js and "ARC_BANDS" not in js)
-check("细线不压底图", "w: 3, cw: 2.2" in js and "'#ef4444'" in js)
+      "g.segs = NS.wrapSegs(full);" in _mproj and
+      "ARC_BANDS" not in _mproj and "ARC_BANDS" not in _mener and
+      "NS.ARC_HEAT[tier - 1]" in _mener)
+check("细线不压底图",
+      "5: { cw: 2.6, a: 0.95 }" in _mcore and "'#ef4444'" in _mcore)
 check("数据指纹短路", "function refreshArcData" in js and "S.heavySig" in js)
-check("图层增量同步", "function syncGeos" in js and "layer.add" in js)
+check("图层增量同步（2.0 起不再有 SDK 折线 / 标记图层）",
+      "function syncGeos" not in js and "MultiPolyline" not in js and
+      "MultiMarker" not in js and
+      "EnergyLayer.prototype.setArcs" in _mener and "L.setArcs(data.list);" in js)
 check("延迟合并绘制", "function requestMapDraw" in js and "setTimeout(function" in js)
 check("后台暂停轮询", "document.hidden" in js)
 cfg4 = app.settings.all()
@@ -166,14 +191,26 @@ check("首页不再有地图内浮层", 'id="worldPop"' not in html6 and "map-po
 check("详情抽屉标题可动态修改", 'id="detailTitle"' in html6)
 check("标题引导点击圆点", "点击圆点打开 IP 来源画像" in html6)
 check("画像组件样式已内联", ".ip-item" in css6 and ".profile-btn" in css6)
-check("TMap 圆点绑定 click 与 hover", "m.marks.on('click'" in js and "m.marks.on('mousemove'" in js)
-check("点击命中兼容多种 SDK 事件", "function geoId" in js and "function nearestMark" in js)
-check("canvas 散点模式也可点击", "function canvasHit" in js and "bindCanvasPicks()" in js)
+check("圆点绑定 click 与 hover（2.0 起由 Canvas 叠加层接管）",
+      "function bindEnergyEvents(which, c)" in js and
+      "c.addEventListener('click'" in js and
+      "c.addEventListener('mousemove'" in js)
+check("点击命中改走 Canvas 命中测试（不再依赖各家 SDK 事件形状）",
+      "EnergyLayer.prototype.hitTest" in _mener and
+      "L.hitTest(p[0], p[1])" in js and
+      "function geoId" not in js and "function nearestMark" not in js)
+check("canvas 散点模式也可点击",
+      "function bindEnergyEvents(which, c)" in js and
+      "openPointInfo(toHit(hit))" in js and "bindCanvasPicks" not in js)
 check("点击直接打开画像抽屉", "function openPointInfo" in js and "openDetail(ms[0].ip, hit)" in js)
 check("单 IP 圆点复用表格行画像", "openDetail(ms[0].ip, hit)" in js)
 check("多 IP 圆点展示整组画像", "function openGroupProfile" in js and "profileHead(title" in js)
-check("本机点走同款抽屉", "function openHomeProfile" in js and "mi.home =" in js)
-check("本机点优先命中", "homeHit = idx.home" in js and "hd < 0.2" in js)
+check("本机点走同款抽屉",
+      "function openHomeProfile" in js and "kind: 'home'" in _mener and
+      "if (hit.kind === 'home') { openHomeProfile(); return; }" in js)
+check("本机点可被命中（2.0 起按最近距离取命中项）",
+      "this.hits.push({ x: hp[0], y: hp[1], r: 14, kind: 'home', data: home });" in _mener and
+      "if (d <= p.r + 7 && d < bd) { bd = d; best = p; }" in _mener)
 check("同组 IP 可切换并一键返回", "function samePointBlock" in js and "bindIpSwitches" in js)
 check("抽屉打开时重置事件绑定", "detailBody').onclick = null" in js)
 check("后端新增 /api/group", '"/api/group"' in gw6 and "def group_detail" in st6)
@@ -385,42 +422,52 @@ import subprocess as _sp
 _js10 = open(os.path.join(UI, "app.js"), encoding="utf-8").read()
 _css10 = open(os.path.join(UI, "style.css"), encoding="utf-8").read()
 _html10 = open(os.path.join(UI, "index.html"), encoding="utf-8").read()
-check("5 档热力色阶常量", "ARC_LEVELS = 5" in _js10 and "ARC_HEAT = [" in _js10)
-check("低频冷色 / 高频红色", "'#5cc3dd'" in _js10 and "'#ef4444'" in _js10)
+check("5 档热力色阶常量",
+      "NS.ARC_LEVELS = 5;" in _mcore and "NS.ARC_HEAT = [" in _mcore)
+check("低频冷色 / 高频红色", "'#22d3ee'" in _mcore and "'#ef4444'" in _mcore)
 check("两张地图共用同一色阶",
-      "function arcStyles()" in _js10 and _js10.count("styles: arcStyles()") == 2)
-check("整条弧线统一单色", "styleId: 't' + b.tier," in _js10 and
-      "color: ARC_HEAT[t - 1]" in _js10)
+      "NS.ARC_HEAT = [" in _mcore and _mener.count("NS.ARC_HEAT") >= 3 and
+      "ARC_HEAT = _M0.ARC_HEAT ||" in _js10)
+check("整条弧线统一单色",
+      "ctx.strokeStyle = col; ctx.lineWidth = T.cw * 4.2; ctx.stroke();" in _mener and
+      "ctx.lineWidth = T.cw; ctx.stroke();" in _mener)
 check("相对频率分级函数存在", "function assignHeat" in _js10 and "Math.log1p" in _js10)
 check("旧固定阈值已移除",
       "function tierOf" not in _js10 and "[1, 2, 3].forEach(function (tier)" not in _js10)
-check("GL 样式表按 5 档生成", "ARC_TIER_IDS.forEach(function (t)" in _js10)
-check("Canvas 两处按 5 档分组",
-      _js10.count("ARC_TIER_IDS.forEach(function (tier)") == 2)
-check("细线宽度断言仍成立", "w: 3, cw: 2.2" in _js10 and "'#ef4444'" in _js10)
+check("色阶按 5 档生成（2.0 起只有 Canvas 一条绘制路径）",
+      "NS.ARC_TIER_IDS = [1, 2, 3, 4, 5];" in _mcore and
+      "NS.ARC_TIER_IDS.forEach(function (tier)" in _mener)
+check("Canvas 按 5 档分组（底线 / 拖尾 / 来源点三处）",
+      _mener.count("NS.ARC_TIER_IDS.forEach(function (tier)") == 3)
+check("细线宽度断言仍成立",
+      "5: { cw: 2.6, a: 0.95 }" in _mcore and "'#ef4444'" in _mcore)
 check("频率色阶图例容器", 'id="worldHeat"' in _html10 and 'id="cnHeat"' in _html10)
 check("图例由单一数据源生成",
       "function renderHeatLegends" in _js10 and "ARC_HEAT.map" in _js10)
 check("图例样式内联", ".heat-legend" in _css10 and ".hl-sw" in _css10)
 check("地图说明标注频率着色", "连线颜色按连接频率由冷到热" in _html10)
 check("近距点与弧线共用同一频率池", "assignHeat(list.concat(nearList))" in _js10)
-check("来源圆点按频率着色（TMap）",
-      "function markStyles" in _js10 and "out['src' + t]" in _js10 and
-      "styleId: 'src' + b.tier" in _js10 and "styleId: 'near' + tier" in _js10)
+check("来源圆点按频率着色（2.0 起由 Canvas 叠加层统一画）",
+      "var col = NS.ARC_HEAT[tier - 1];" in _mener and
+      "ctx.globalAlpha = alpha; ctx.fillStyle = col; ctx.fill(); ctx.globalAlpha = 1;" in _mener and
+      "function markStyles" not in _js10)
 check("散点模式圆点同色阶",
-      "ARC_HEAT[tier - 1]" in _js10 and "ARC_HEAT[(p.tier || 3) - 1]" in _js10)
-check("近距点指纹含频率档", "[p.lat, p.lng, tier].join('|')" in _js10)
+      "NS.ARC_HEAT[tier - 1]" in _mener and "NS.ARC_HEAT[p.tier - 1]" in _mener)
+check("近距点与弧线共用同一套分档",
+      "assignHeat(list.concat(nearList));" in _js10 and
+      "EnergyLayer.prototype.setNear" in _mener)
 check("旧固定境内外线色已移除", "OS_ARC" not in _js10 and "CN_ARC" not in _js10)
 # 抽出 app.js 里真实的 assignHeat 交给 Node 执行，验证分档行为而不是只看字符串
-_m10 = _re.search(r"  function assignHeat\(list\) \{.*?\n    return list;\n  \}", _js10, _re.S)
-_node10 = ("var ARC_LEVELS=5;\n%s\n"
+# 2.0：分档实现搬到 map/core.js（NS.assignTier），app.js 的 assignHeat 只是转发
+_node10 = ("var window = {};\n%s\n"
+           "var NS = window.IPSENSE_MAP;\n"
            "var a=[0,6.38905609893065,53.598150033144236,"
            "402.4287934927351,2980.9579870417283].map(function(n){return {n:n};});\n"
-           "assignHeat(a);\nvar b=[{n:5},{n:5}];assignHeat(b);\n"
-           "var c=[{n:76},{n:1478}];assignHeat(c);\n"
+           "NS.assignTier(a, 'n');\nvar b=[{n:5},{n:5}];NS.assignTier(b, 'n');\n"
+           "var c=[{n:76},{n:1478}];NS.assignTier(c, 'n');\n"
            "console.log(JSON.stringify([a.map(function(x){return x.tier;}),"
            "b.map(function(x){return x.tier;}),"
-           "c.map(function(x){return x.tier;})]));\n") % (_m10.group(0) if _m10 else "")
+           "c.map(function(x){return x.tier;})]));\n") % _mcore
 try:
     _tiers = json.loads(_sp.check_output(["node", "-e", _node10],
                                          stderr=_sp.STDOUT).decode("utf-8"))
@@ -437,26 +484,29 @@ print("=== 12. 连线整条统一单色（1.0.11） ===")
 check("分段常量与几何已移除", all(x not in _js10 for x in
       ("ARC_BANDS", "ARC_BAND", "g.bands", "bandColors", "band.band")))
 check("弧线整条一次生成",
-      "g.segs = wrapSegs(full);" in _js10 and "bands.push" not in _js10)
-check("TMap 样式表只剩 5 个",
-      "out['t' + t] = new SDK.PolylineStyle" in _js10 and
+      "g.full = full;" in _mproj and "g.segs = NS.wrapSegs(full);" in _mproj and
+      "bands.push" not in _mproj)
+check("不再有 SDK 折线样式表（2.0 起弧线只在 Canvas 上画）",
+      "PolylineStyle" not in _js10 and "PolylineStyle" not in _mener and
       "t' + t + 'b'" not in _js10)
-check("styleId 不含段号", "styleId: 't' + b.tier," in _js10 and
-      "styleId: 't' + b.tier + 'b'" not in _js10)
+check("弧线不再分段（整条一次描边）",
+      "ctx.beginPath();" in _mener and "group.forEach(function (p) {" in _mener and
+      "styleId" not in _js10)
 check("Canvas 按档单色描边",
-      "ctx.strokeStyle = ARC_HEAT[tier - 1];" in _js10 and
-      "ARC_BANDS - 1" not in _js10)
+      "ctx.strokeStyle = col; ctx.lineWidth = T.cw * 4.2; ctx.stroke();" in _mener and
+      "ARC_BANDS" not in _mener)
 check("图例与圆点共用一维色阶",
       "ARC_HEAT.map(function (c, i)" in _js10 and "][1]" not in _js10)
 # 抽出真实 ARC_HEAT 交给 Node 执行，确认是一维 5 色而不是 5×3 明度矩阵
-_m11 = _re.search(r"  var ARC_HEAT = \[.*?\n  \];", _js10, _re.S)
-_node11 = "%s\nconsole.log(JSON.stringify(ARC_HEAT));\n" % (
-    _m11.group(0) if _m11 else "var ARC_HEAT=[];")
+# 2.0：色阶唯一数据源搬到 map/core.js（NS.ARC_HEAT）
+_m11 = _re.search(r"  NS\.ARC_HEAT = \[.*?\];", _mcore, _re.S)
+_node11 = ("var NS = {};\n%s\nconsole.log(JSON.stringify(NS.ARC_HEAT));\n" % (
+    _m11.group(0) if _m11 else "NS.ARC_HEAT = [];"))
 try:
     _heat11 = json.loads(_sp.check_output(
         ["node", "-e", _node11], stderr=_sp.STDOUT).decode("utf-8"))
     check("Node 实取色阶为一维 5 色",
-          len(_heat11) == 5 and _heat11[0] == "#5cc3dd" and
+          len(_heat11) == 5 and _heat11[0] == "#22d3ee" and
           _heat11[4] == "#ef4444", str(_heat11))
 except Exception as _e:
     check("Node 实取色阶为一维 5 色", False, repr(_e))
@@ -473,21 +523,24 @@ _css12 = open(os.path.join(UI, "style.css"), encoding="utf-8").read()
 _docs12 = open(os.path.join(ROOT, "docs", "使用说明.md"),
                encoding="utf-8").read()
 check("三次贝塞尔双控制点",
-      "c1: { lat: from.lat + dLat / 3" in _js12 and
-      "c2: { lat: from.lat + dLat * 2 / 3" in _js12)
+      "c1: { lat: from.lat + dLat / 3" in _mproj and
+      "c2: { lat: from.lat + dLat * 2 / 3" in _mproj)
 check("bezierAt 改三次公式",
-      "var u = 1 - t, a = u * u * u" in _js12 and "3 * u * u * t" in _js12)
+      "var u = 1 - t, a = u * u * u" in _mproj and "3 * u * u * t" in _mproj)
 check("旧二次贝塞尔已移除", all(x not in _js12 for x in
       ("g.ctrl", "ctrl: {", "b = 2 * u * t")))
 check("采样点按距离自适应 24~64，跨 seam 长弧加密到 96（1.1.15）",
-      "Math.max(24, Math.min(d.dist > 90 ? 96 : 64," in _js12 and
-      "Math.round(d.dist * 1.5) + 24))" in _js12 and
-      "Math.max(8, Math.min(20," not in _js12)
-check("顶点偏移保持 0.5h", "var off = 2 * h / 3" in _js12 and "0.5h" in _js12)
-check("腾讯地图连线端点圆头", "lineCap: 'round'" in _js12)
-check("Canvas 保留 round join", "ctx.lineJoin = 'round'; ctx.lineCap = 'round'" in _js12)
-check("地图滚轮缩放开关", "function setMapScroll(on)" in _js12 and
-      "m.setScrollable(on)" in _js12)
+      "Math.max(24, Math.min(d.dist > 90 ? 96 : 64," in _mproj and
+      "Math.round(d.dist * 1.5) + 24))" in _mproj and
+      "Math.max(8, Math.min(20," not in _mproj)
+check("顶点偏移保持 0.5h", "var off = 2 * h / 3" in _mproj and "0.5h" in _mproj)
+check("连线端点圆头（2.0 起只有 Canvas 一条路径）",
+      "ctx.lineJoin = 'round'; ctx.lineCap = 'round';" in _mener)
+check("Canvas 保留 round join",
+      "ctx.lineJoin = 'round'; ctx.lineCap = 'round';" in _mener)
+check("地图滚轮缩放开关",
+      "function setMapScroll(on)" in _js12 and
+      "S.eng.setScrollable(m, on)" in _js12)
 check("抽屉开合切换滚轮缩放",
       "setMapScroll(false);" in _js12 and "setMapScroll(true);" in _js12)
 check("地图异步创建后补开关", "setMapScroll(!drawerOpen());" in _js12)
@@ -501,14 +554,15 @@ check("抽屉滚动隔离", "overscroll-behavior:contain" in _css12)
 check("使用说明新增曲线与滚轮 FAQ",
       "点开 IP 信息后，滚轮还会缩放地图吗" in _docs12 and "三次贝塞尔" in _docs12)
 # 抽出真实几何函数交给 Node 执行，验证曲线端点、采样数与最大折角
-_m13 = _re.search(r"  function geoDist\(.*?(?=\n  function wrapSegs\()",
-                  _js12, _re.S)
+# 2.0：几何函数搬到 map/proj.js，整文件喂给 Node（它自己挂在 window.IPSENSE_MAP 上）
+_m13 = _mproj
 _node13 = """
-var S = { arcBend: 0.12 };
+var window = {};
 %s
+var NS = window.IPSENSE_MAP;
 var A = {lat: 37.77, lng: -122.42}, B = {lat: 22.5431, lng: 114.0579};
-var g = arcControl(A, B, 'overseas');
-var pts = []; for (var i = 0; i <= g.n; i++) pts.push(bezierAt(g, i / g.n));
+var g = NS.arcControl(A, B, 'overseas', 0.12);
+var pts = []; for (var i = 0; i <= g.n; i++) pts.push(NS.bezierAt(g, i / g.n));
 function turn(p, q, r) {
   var k = Math.cos((p.lat + q.lat + r.lat) / 3 * Math.PI / 180);
   var v1x = (q.lng - p.lng) * k, v1y = q.lat - p.lat;
@@ -524,7 +578,7 @@ for (var i = 1; i < pts.length - 1; i++) {
 }
 console.log(JSON.stringify({ n: g.n, p0: pts[0], pEnd: pts[pts.length-1],
   toLat: g.to.lat, toLng: g.to.lng, maxTurn: maxTurn }));
-""" % (_m13.group(0) if _m13 else "")
+""" % _m13
 try:
     _c13 = json.loads(_sp.check_output(
         ["node", "-e", _node13], stderr=_sp.STDOUT).decode("utf-8"))
@@ -755,9 +809,14 @@ check("首页内联五张分析卡", all(x in _html14 for x in
 check("记录表新增协议筛选", 'id="fProto"' in _html14)
 check("前端协议 / 地域函数齐备", all(("function " + f) in _j14src for f in
       ("protoChip", "renderMiniList", "renderWebCards", "renderGeoDist",
-       "drawGeoCanvas", "drawGeoMarkers", "openRegionProfile", "assignGeoTier")))
-check("地域气泡标签碰撞避让", "var clash = labels.some" in _j14src)
-check("滚轮开关覆盖三张地图", "[S.world, S.cn, S.geoMap]" in _j14src)
+       "drawGeo", "openRegionProfile", "assignGeoTier")) and
+      "BubbleMap.prototype.draw" in _mbub)
+check("地域气泡不堆标签（2.0 起改为悬停才浮出地区名与次数）",
+      "var clash = labels.some" not in _j14src and
+      "BubbleMap.prototype.setHover" in _mbub)
+check("滚轮开关覆盖两张 SDK 底图（geo / globe 不再接 SDK）",
+      "[S.world, S.cn].forEach(function (m) {" in _j14src and
+      "S.geoMap" not in _j14src)
 check("设置页新增 web_scheme_override",
       "fld('web_scheme_override'" in _j14src and
       '"web_scheme_override": ""' in _set14src)
@@ -916,8 +975,8 @@ check("全页只保留一处境内 / 境外双榜",
 check("前端固定请求 scope=all",
       _j16.count("&scope=all&limit=40") >= 2 and "geoScope: 'all'" in _j16)
 check("地图固定全球投影",
-      "var b = WORLD_BOUNDS;" in _j16 and
-      "var step = 30, lng, lat, x, y;" in _j16 and
+      "bounds: window.IPSENSE_MAP.WORLD_BOUNDS" in _j16 and
+      "NS.WORLD_BOUNDS = { latMin: -58, latMax: 80, lngMin: -180, lngMax: 180 };" in _mproj and
       "S.geoScope === 'cn' ? CN_BOUNDS" not in _j16)
 check("排名条目支持点击下钻",
       "function renderRank(elId, list, cls, scope)" in _j16 and
@@ -1443,30 +1502,36 @@ check("后端下发预设表与只读接口",
       'cfg["map_providers"]' in _g22 and '"/api/map/providers"' in _g22 and
       "map_keys" in _s22 and "validate_custom" in _s22)
 
-check("四家引擎适配器齐全",
-      "var MAP_ENGINES = {" in _j22 and
-      all((e + ": {") in _j22 for e in ("tmap", "amap", "bmapgl", "tianditu")) and
-      "ns: 'TMap'" in _j22 and "ns: 'AMap'" in _j22 and
-      "ns: 'BMapGL'" in _j22 and "ns: 'T'" in _j22)
-check("统一 SDK 兼容层六件套",
-      "return { Map: Map, LatLng: LatLng, MultiPolyline: MultiPolyline," in _j22 and
-      "MultiMarker: MultiMarker, PolylineStyle: PolylineStyle, MarkerStyle: MarkerStyle };" in _j22)
-check("绘制层不再硬编码 TMap，全部走 SDK",
-      _j22.count("new TMap.") == 0 and _j22.count("new SDK.") >= 20)
-check("GeoLayer 增量同步接口齐全",
-      "function GeoLayer(" in _j22 and
-      all(("GeoLayer.prototype." + m) in _j22 for m in
-          ("setGeometries", "add", "updateGeometries", "remove", "getGeometries", "on")))
-check("MapView 统一销毁/缩放/滚轮接口",
-      "function MapView(" in _j22 and "MapView.prototype.destroy" in _j22 and
-      "MapView.prototype.resize" in _j22 and "MapView.prototype.setScrollable" in _j22)
+check("四家引擎适配器齐全（2.0 起集中在 map/engine.js）",
+      "var ENGINES = {" in _meng and
+      all((e + ": {") in _meng for e in ("tmap", "amap", "bmapgl", "tianditu")) and
+      "ns: 'TMap'" in _meng and "ns: 'AMap'" in _meng and
+      "ns: 'BMapGL'" in _meng and "ns: 'T'" in _meng)
+check("统一 SDK 兼容层（2.0 起缩成一个 project 函数）",
+      "NS.projectorFor = function (provider, map)" in _meng and
+      "PolylineStyle" not in _meng and "MarkerStyle" not in _meng and
+      "new root.TMap.MultiPolyline" not in _meng and
+      "new root.TMap.MultiMarker" not in _meng)
+check("绘制层不再硬编码 TMap，坐标全部交给 projector",
+      _j22.count("new TMap.") == 0 and
+      "EnergyLayer.prototype.setProjector" in _mener and
+      "L.setProjector(energyProjector(which));" in _j22)
+check("不再有 GeoLayer 增量同步（2.0 起弧线不进 SDK 图层）",
+      "function GeoLayer(" not in _j22 and "GeoLayer.prototype." not in _j22 and
+      "EnergyLayer.prototype.setArcs" in _mener)
+check("MapView 退役：销毁 / resize / 滚轮改由 engine.js 的 eng 适配",
+      "function MapView(" not in _j22 and
+      "setScrollable: function (m, on)" in _meng and
+      "S.eng.setScrollable(m, on)" in _j22)
 check("坐标系按引擎转换",
-      "function gcjToBd(" in _j22 and "function gcjToWgs(" in _j22 and
-      "gcjToBd(lat, lng)" in _j22 and "gcjToWgs(lat, lng)" in _j22)
+      "function gcjToBd(lat, lng)" in _meng and "function gcjToWgs(lat, lng)" in _meng and
+      "var c = gcjToBd(lat, lng);" in _meng and "var c = gcjToWgs(lat, lng);" in _meng)
 check("切换服务商销毁旧引擎再重建",
-      "function rebuildMap()" in _j22 and "SDK = null;" in _j22 and
+      "function rebuildMap()" in _j22 and "S.world = S.cn = null; S.eng = null;" in _j22 and
       "initTMap('', true)" in _j22 and "mapChanged" in _j22)
-check("百度 SDK 用 callback 异步加载", "window[cb] = once" in _j22 and "{callback}" in _j22)
+check("百度 SDK 用 callback 异步加载",
+      "if (provider.engine === 'bmapgl') { root[cb] = once; }" in _meng and
+      r".replace(/\{callback\}/g, cb || '')" in _meng)
 check("设置界面四家预设与自定义接口表单",
       "function mapServiceHtml()" in _j22 and 'data-act="pick"' in _j22 and
       'data-act="save"' in _j22 and "data-mk=" in _j22 and "data-cf=" in _j22)
@@ -2211,16 +2276,16 @@ check("CHANGELOG " + CUR + " 只用三种 emoji",
 
 # ① 境外长弧线中断
 check("① 长弧：以本机经度为中心的 360° 连续窗口",
-      "function worldCenteredBounds(home)" in _j29 and
-      "function unwrapTo(lng, center)" in _j29 and
-      "c - 180" in _j29 and "c + 180" in _j29)
+      "NS.worldCenteredBounds = function (home)" in _mproj and
+      "NS.unwrapTo = function (lng, center)" in _mproj and
+      "c - 180" in _mproj and "c + 180" in _mproj)
 check("① 长弧：SDK 折线收敛合法窗口（1.1.18 接缝端点对齐）",
-      "function worldSegs(pts)" in _j29 and
-      "function clipToWindow(" in _j29 and
-      "[-360, 0, 360]" in _j29 and "SEAM_EPS" in _j29 and
-      "g.sdkSegs" in _j29)
+      "NS.worldSegs = function (pts)" in _mproj and
+      "function clipToWindow(" in _mproj and
+      "[-360, 0, 360]" in _mproj and "SEAM_EPS" in _mproj and
+      "g.sdkSegs = NS.worldSegs(full);" in _mproj)
 check("① 长弧：跨 seam 采样加密到 96 段",
-      "Math.min(d.dist > 90 ? 96 : 64," in _j29)
+      "Math.min(d.dist > 90 ? 96 : 64," in _mproj)
 check("① 长弧：几何专项回归工具已入库",
       os.path.isfile(os.path.join(ROOT, "tools", "check_115_geometry.mjs")))
 
@@ -2295,8 +2360,9 @@ check("⑥ 高德：历史错误域名自动纠正为官方域名",
       "webapiamap" in _j29 and "webapi.amap.com" in _j29 and
       r"webapi\.amap\.com\.cn" in _j29)
 check("⑥ 高德：按引擎分类给出 KEY / 白名单 / jscode 提示",
-      "function sdkFailHint" in _j29 and
-      "已自动纠正旧域名" in _j29 and "Web 端" in _j29)
+      "if (provider.engine === 'amap') {" in _meng and
+      "未绑定「Web 端 (JS API)」" in _meng and
+      "webapiamap\\.com" in _meng)
 
 # ⑦ 运行日志一键导出
 check("⑦ 日志导出：后端诊断包与 HTTP 接口齐备",
@@ -2389,17 +2455,18 @@ _rm30 = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
 _m30 = open(os.path.join(ROOT, "src", "manifest"), encoding="utf-8").read()
 
 # ① 真机弧线
-check("① sdkLat 必须是顶层函数（真机 SDK 路径作用域回归）",
-      "\n  function sdkLat(lat, lng)" in _j30 and
-      "\n    function sdkLat(lat, lng)" not in _j30)
+check("① sdkLat 已退役（2.0 起经纬度不再手工钳制，统一交给 projector）",
+      "function sdkLat(lat, lng)" not in _j30 and
+      "NS.projectorFor = function (provider, map)" in _meng)
 check("① SDK 折线仍收敛合法窗口（1.1.18 三副本裁剪）",
-      "function clipToWindow(" in _j30 and
-      "clipToWindow(shifted, -180, 180)" in _j30 and
-      "Math.max(lo + SEAM_EPS, Math.min(hi - SEAM_EPS, bound))" in _j30)
-check("① SDK 坐标钳制兜底已接上 paths",
-      "function sdkLat(lat, lng)" in _j30 and "sdkLat(p.lat, p.lng)" in _j30)
+      "function clipToWindow(" in _mproj and
+      "clipToWindow(shifted, -180, 180)" in _mproj and
+      "Math.max(lo + SEAM_EPS, Math.min(hi - SEAM_EPS, bound))" in _mproj)
+check("① 动效光点与 SDK 折线共用同一批采样点（NS.pointAt）",
+      "NS.pointAt = function (g, t)" in _mproj and
+      "NS.pointAt(pu.g, t0)" in _mener)
 check("① Canvas 本机中心连续窗口保留",
-      "function worldCenteredBounds(home)" in _j30 and "c - 180" in _j30)
+      "NS.worldCenteredBounds = function (home)" in _mproj and "c - 180" in _mproj)
 check("① 几何专项回归工具已入库",
       os.path.isfile(os.path.join(ROOT, "tools", "check_116_geometry.mjs")))
 
@@ -2689,16 +2756,17 @@ _img32 = os.path.join(UI, "images", "sponsor.png")
 
 # ① 地图接缝几何
 check("① worldSegs 改为三世界副本裁剪 + 真实插值端点",
-      all(x in _j32 for x in ("function clipToWindow(", "function seamPoint(",
-                              "var SEAM_EPS = 0.001;", "[-360, 0, 360]")) and
-      "function worldSegs(pts)" in _j32)
+      all(x in _mproj for x in ("function clipToWindow(", "function seamPoint(",
+                                "var SEAM_EPS = 0.001;", "[-360, 0, 360]")) and
+      "NS.worldSegs = function (pts)" in _mproj)
 check("① 去掉逐点取模归一化（1.1.16 的断口根因之一）",
       "((x + 180) % 360 + 360) % 360 - 180" not in _j32)
 check("① 接缝端点收进 (180 - ε)，避免 SDK 回卷",
-      "lo + SEAM_EPS" in _j32 and "hi - SEAM_EPS" in _j32 and
-      "Math.max(lo + SEAM_EPS, Math.min(hi - SEAM_EPS, bound))" in _j32)
+      "lo + SEAM_EPS" in _mproj and "hi - SEAM_EPS" in _mproj and
+      "Math.max(lo + SEAM_EPS, Math.min(hi - SEAM_EPS, bound))" in _mproj)
 check("① Canvas 连续窗口 unwrapTo 未回归",
-      "function unwrapTo(" in _j32 and "worldCenteredBounds" in _j32)
+      "NS.unwrapTo = function (lng, center)" in _mproj and
+      "NS.unwrapTo(a.lng, home.lng)" in _mener)
 
 # ② 后端：端口证据链
 check("② web_log_port 五级来源齐备且返回 (port, src)",
@@ -2991,11 +3059,12 @@ check("① 首页只有一张地图卡片，三图层同属 map-stage",
           for i in ("worldWrap", "cnWrap", "geoWrap", "mapModeSeg")) and
       '<div class="map-grid">' not in _h35 and
       '<div class="geo-grid">' not in _h35)
-check("② 右上角 segmented 恰好三种模式，静态文案与禁用词不回归",
-      _h35.count('button type="button" data-mode=') == 3 and
-      all(x in _h35 for x in ("境外连线", "境内连线", "全球分布",
+check("② 右上角 segmented 恰好四种模式，静态文案与禁用词不回归",
+      _h35.count('button type="button" data-mode=') == 4 and
+      all(x in _h35 for x in ("境外连线", "境内连线", "全球分布", "3D 地球",
                                'data-mode="world"', 'data-mode="cn"',
-                               'data-mode="geo"', "连线颜色按连接频率由冷到热",
+                               'data-mode="geo"', 'data-mode="globe"',
+                               "连线颜色按连接频率由冷到热",
                                "全球 IP 来源分布", "不绘制国界",
                                "边界以官方地图为准")) and
       "geoSeg" not in _h35 and "geoScopeTag" not in _h35 and
@@ -3012,7 +3081,7 @@ check("④ 当前模式有独立的蓝色高亮，不影响顶栏时间范围",
       ".map-mode-seg button.on{background:rgba(59,130,246,.22)" in _c35 and
       ".segmented button.on{background:var(--panel-3)" in _c35)
 check("⑤ setMapMode 切层不重建 SDK 实例，标题 / 标签 / 图例联动",
-      "var MAP_MODE_LAYERS = { world: 'worldWrap', cn: 'cnWrap', geo: 'geoWrap' };" in _j35 and
+      "var MAP_MODE_LAYERS = { world: 'worldWrap', cn: 'cnWrap', geo: 'geoWrap', globe: 'globeWrap' };" in _j35 and
       "function setMapMode(mode, save)" in _j35 and
       "document.body.dataset.mapMode = mode" in _j35 and
       "writeUiPref({ mapMode: mode })" in _j35 and
@@ -3026,12 +3095,11 @@ check("⑦ 模式按钮用父链遍历，不依赖 Element.closest",
       "seg.onclick = function (e)" in _bm35 and
       "t = t.parentNode" in _bm35 and "e.target.closest" not in _bm35)
 check("⑧ 切换后补 resize / 重绘，原三图绘制与销毁链不回归",
-      "if (mode === 'geo')" in _j35 and "S.geoMap.resize()" in _j35 and
+      "if (mode === 'geo')" in _j35 and "drawGeo();" in _j35 and
       "requestMapDraw(true)" in _j35 and
       all(("function " + f) in _j35 for f in
-          ("drawTMaps", "drawCanvas", "drawGeoCanvas", "drawGeoMarkers",
-           "createTMaps", "failMap", "rebuildMap")) and
-      "[S.world, S.cn, S.geoMap]" in _j35 and
+          ("drawCanvas", "drawGeo", "createTMaps", "failMap", "rebuildMap")) and
+      "[S.world, S.cn].forEach" in _j35 and
       "$('worldWrap').classList.add('tmap-on')" in _j35)
 check("⑨ 预览页与探针提供三种模式出图入口",
       all(x in _p35 for x in ("#map-cn", "#map-geo", "#map-world",
@@ -3118,6 +3186,166 @@ try:
           _out35[3].get("bogus") == "world", str(_out35)[:280])
 except Exception as _e35:
     check("⑩ Node 实跑模式切换", False, repr(_e35))
+
+# --- 2.0.2：3D 地球层的合规与实现断言（防止以后有人往这一层塞底图 SDK / 外部边界数据） ---
+_gl35 = _j35.split("var GLOBE = {", 1)[1].split("function startGlobe()", 1)[0]
+# 2.0：B4 FX 覆盖层已被 map/energy.js 的能量涌入层取代
+_fx35 = _mener
+check("⑪ 3D 地球层不接底图 SDK、不拉任何外部资源",
+      "new SDK.Map" not in _gl35 and "new SDK.LatLng" not in _gl35 and
+      ".geojson" not in _gl35.lower() and "topojson" not in _gl35.lower() and
+      "fetch(" not in _gl35 and "XMLHttpRequest" not in _gl35 and
+      "http://" not in _gl35 and "https://" not in _gl35 and
+      'id="globeWrap"' in _h35 and 'id="globeCanvas"' in _h35 and
+      "globe-canvas" in _h35)
+check("⑫ 点阵由 Fibonacci 数学生成，note 声明不绘制国界与省界",
+      "Math.PI * (3 - Math.sqrt(5))" in _gl35 and
+      "不绘制国界与省界" in _h35 and
+      "边界以官方地图为准" in _h35 and
+      "不绘制国界 / 省界 / 国名" in _j35)
+check("⑬ globe 分支调用包 try/catch，离开 3D 地球时停掉 rAF",
+      "if (mode !== 'globe') { try { stopGlobe(); } catch (e) {} }" in _j35 and
+      "} else if (mode === 'globe') {" in _j35 and
+      "try { startGlobe(); } catch (e) {}" in _j35 and
+      "function stopGlobe()" in _j35 and
+      "cancelAnimationFrame(GLOBE.raf)" in _j35)
+# ⑭ 陆地标记位串：内联 base64、只表达「点是否在陆地上」，不携带国名 / 国家码 / 边界几何
+try:
+    import base64 as _b64g, re as _reg
+    _m35 = _reg.search(r"var GLOBE_LAND_B64 =\s*((?:'[^']*'\s*\+?\s*)+);", _mland)
+    _raw35 = _b64g.b64decode("".join(_reg.findall(r"'([^']*)'", _m35.group(1))))
+    _bits35 = "".join(format(b, "08b") for b in _raw35)[:3200]
+    _land35 = _bits35.count("1")
+    check("⑭ 陆地标记位串：3200 位内联 base64（稀疏点阵）、只含 0/1、无国名 / 国家码 / 边界几何",
+          len(_raw35) == 400 and
+          _mland.count("GLOBE_LAND_B64") >= 2 and
+          "n: 3200" in _gl35 and
+          700 < _land35 < 1100 and
+          "atob(GLOBE_LAND_B64)" in _mland and
+          not any(k in _mland for k in
+                  ("Taiwan", "Hong Kong", "Macau", "aria-label")) and
+          "CC-BY-4.0" in _mland and
+          "CC-BY-4.0" in _h35,
+          "raw=%d land=%d" % (len(_raw35), _land35))
+except Exception as _e35b:
+    check("⑭ 陆地标记位串", False, repr(_e35b))
+
+# ⑮ 全球分布（geo）图层改用同一份开源陆地掩膜：0.5° 经纬网格、只表达陆海、无国名字面量
+try:
+    import base64 as _b64h, re as _reh
+    _mh35 = _reh.search(r"var GEO_LAND_B64 =\s*((?:'[^']*'\s*\+?\s*)+);", _mland)
+    _rawh35 = _b64h.b64decode("".join(_reh.findall(r"'([^']*)'", _mh35.group(1))))
+    # 用与 app.js 完全相同的 varint 交替游程解码，统计陆地点数
+    _gp35, _gland35, _grows35 = 0, 0, 0
+    def _vi35():
+        global _gp35
+        _r, _s, _b = 0, 0, 0
+        while True:
+            _b = _rawh35[_gp35]; _gp35 += 1
+            _r |= (_b & 0x7F) << _s; _s += 7
+            if not (_b & 0x80):
+                return _r
+    for _jj35 in range(280):
+        _hd35 = _vi35(); _nn35 = _hd35 >> 1; _vv35 = _hd35 & 1
+        for _kk35 in range(_nn35):
+            _ll35 = _vi35()
+            if _vv35:
+                _gland35 += _ll35
+            _vv35 ^= 1
+        _grows35 += 1
+    _geoseg35 = _mbub
+    check("⑮ geo 图层改用同一份开源陆地掩膜：720×280 网格、只含陆海二值、无国名 / 国家码",
+          len(_rawh35) == 4555 and
+          _grows35 == 280 and
+          50000 < _gland35 < 75000 and
+          _mland.count("GEO_LAND_B64") >= 2 and
+          "atob(GEO_LAND_B64)" in _mland and
+          "nlon: 720, nlat: 280, step: 0.5" in _mland and
+          "BubbleMap.prototype._landLayer" in _geoseg35 and
+          "ctx.drawImage(this._landLayer(w, h, s.dpr), 0, 0, w, h)" in _geoseg35 and
+          not any(k in _mland for k in
+                  ("Taiwan", "Hong Kong", "Macau", "aria-label")) and
+          "不含也不绘制任何国界 / 省界 / 国名 / 国家码" in _geoseg35 and
+          "CC-BY-4.0" in _geoseg35 and
+          "CC-BY-4.0" in _h35 and
+          "轮廓数据 © MapSVG / @svg-maps/world（CC-BY-4.0）" in _h35,
+          "raw=%d rows=%d land=%d" % (len(_rawh35), _grows35, _gland35))
+except Exception as _e35c:
+    check("⑮ geo 图层陆地掩膜", False, repr(_e35c))
+
+# ⑯ 连线动效重做：三层描边弧线 + 彗尾流光 + 来源点脉冲环 + 本机旋转弧，两条路径同源
+_dc35 = _j35[_j35.index("function drawCanvas(which)"):
+              _j35.index("function hideMapLoading()")]
+check("⑯ 连线动效重做：一股一股能量涌入（暗底线 + 离散能量包 + 吸收闪光），⛔ 无雷达",
+      "var BASE_ALPHA = 0.16;" in _mener and
+      "var SEG = 9;" in _mener and "var MAX_PULSES = 520;" in _mener and
+      "var head = NS.easeIn(pu.ph);" in _mener and
+      "ctx.strokeStyle = seg <= 2 ? '#ffffff' : col;" in _mener and
+      "var boost = 1 + 0.9 * arrive;" in _mener and
+      "ctx.rotate(" not in _mener and "ctx.ellipse(" not in _mener and
+      "L.setArcs(data.list);" in _dc35 and "L.draw(Date.now());" in _dc35)
+
+# ⑰ Node 实跑求值：两个 base64 常量在 JS 语义下必须真的等于完整数据。
+# 只做 Python 侧正则拼接会漏掉「相邻字面量缺 + 被 ASI 截断」这类假通过。
+try:
+    import subprocess as _sp17, json as _json17
+    _node17 = r"""
+const fs = require('fs');
+const s = fs.readFileSync(process.argv[1], 'utf8');
+const out = {};
+['GLOBE_LAND_B64', 'GEO_LAND_B64'].forEach(function (name) {
+  const i = s.indexOf('var ' + name + ' =');
+  const j = s.indexOf(';', i);
+  const v = eval(s.slice(i, j + 1).replace('var ' + name, 'x') + '; x');
+  out[name] = { len: v.length, bytes: Buffer.from(v, 'base64').length,
+                plus: (s.slice(i, j).match(/' \+/g) || []).length };
+});
+console.log(JSON.stringify(out));
+"""
+    _r17 = _sp17.run(["node", "-e", _node17, os.path.join(UI, "map", "landmask.js")],
+                     stdout=_sp17.PIPE, stderr=_sp17.PIPE, timeout=120)
+    _o17 = _json17.loads(_r17.stdout.decode("utf-8", "replace").strip())
+    check("⑰ Node 实跑求值：两个 base64 常量在 JS 语义下完整（未被 ASI 截断）",
+          _o17["GLOBE_LAND_B64"]["len"] == 536 and
+          _o17["GLOBE_LAND_B64"]["bytes"] == 400 and
+          _o17["GEO_LAND_B64"]["len"] == 6076 and
+          _o17["GEO_LAND_B64"]["bytes"] == 4555 and
+          _o17["GLOBE_LAND_B64"]["plus"] == 5 and
+          _o17["GEO_LAND_B64"]["plus"] == 67,
+          "globe=%d/%d geo=%d/%d" % (
+              _o17["GLOBE_LAND_B64"]["len"], _o17["GLOBE_LAND_B64"]["bytes"],
+              _o17["GEO_LAND_B64"]["len"], _o17["GEO_LAND_B64"]["bytes"]))
+except Exception as _e35d:
+    check("⑰ Node 实跑求值 base64 常量", False, repr(_e35d))
+
+# ⑲ 3D 地球：稀疏点阵（3200）陆海分档绘制 + 800% 以光标为锚缩放 + 放大后平移 / 双击复位
+check("⑲ 3D 地球稀疏点阵陆海分档 + 800% 光标锚定缩放 + 平移 / 双击复位",
+      "n: 3200" in _gl35 and
+      "GLOBE.dots.push([Math.cos(th) * r, y, Math.sin(th) * r, ld]);" in _gl35 and
+      "var ds = Math.max(2.2, Math.min(6.5, R * 0.016));" in _gl35 and
+      "var dm = Math.max(1.3, Math.min(3.2, ds * 0.5));" in _gl35 and
+      "function globeGeom()" in _gl35 and
+      "var gm = globeGeom();" in _gl35 and
+      "var lim = Math.max(0, globeGeom().R0 * GLOBE.zoom - 40);" in _gl35 and
+      "try { globeDraw(); } catch (e) {}" in _j35 and
+      "if (GLOBE.dots[i][3]) {" in _gl35 and
+      "Math.max(0.6, Math.min(8, oz * (e.deltaY < 0 ? 1.08 : 0.925)))" in _gl35 and
+      "GLOBE.panX = p[0] - (p[0] - c0x) * k - gm.cx0;" in _gl35 and
+      "缩放路径不夹 pan" in _gl35 and
+      "function clampPan()" in _gl35 and
+      "function isPan(e)" in _gl35 and
+      "GLOBE.drag = { x: p[0], y: p[1], moved: 0, pan: isPan(e) };" in _gl35 and
+      "if (GLOBE.drag.pan) {" in _gl35 and
+      "c.addEventListener('dblclick'" in _gl35 and
+      "c.addEventListener('contextmenu'" in _gl35 and
+      "Math.min(2.4" not in _gl35)
+
+# ⑱ geo 图层左下角防重叠：图例与两行 #geoNote 同锚点时，只抬高 #geoNote
+check("⑱ geo 图层 #geoNote 抬到 .geo-legend 之上，避免左下角重叠",
+      "#geoNote{bottom:44px}" in _c26 and
+      ".geo-legend{position:absolute;left:12px;bottom:11px;z-index:1102;" in _c26 and
+      "id=\"geoNote\"" in _h35 and
+      "id=\"geoLegend\"" in _h35)
 
 
 
@@ -3292,10 +3520,10 @@ check("⑤ 三个原弹层 DOM 与只观测红线完整保留",
                                        encoding="utf-8").read())
 
 check("⑥ 当前版本滚动到 2.0.0，文档与安装表同步（动态读取 CUR）",
-      CUR == "2.0.0" and
+      CUR == "2.0.2" and
       "### 1.1.30 新增了什么" in open(os.path.join(ROOT, "docs", "使用说明.md"),
                                       encoding="utf-8").read() and
-      "ipsense_2.0.0_all.fpk" in open(os.path.join(ROOT, "README.md"),
+      "ipsense_2.0.2_all.fpk" in open(os.path.join(ROOT, "README.md"),
                                        encoding="utf-8").read() and
       ("**" + CUR + "（当前版本）**") in
           open(os.path.join(ROOT, "docs", "CHANGELOG.md"), encoding="utf-8").read())
@@ -3409,17 +3637,17 @@ check("⑧ 旧 CLI 转发到 mh，agent-bridge 文档与预览 mock 同步 2.0.0
       all(k in _p38 for k in ("api/mh/state", "api/mh/show", "api/mh/path",
           "api/mh/prompt", "api/mh/write", "oneLiner(", "ordersSnap(",
           "status:'pending'", "status:'done'", "status:'revert'",
-          "status:'restored'", "version:'2.0.0'")))
+          "status:'restored'", "version:'2.0.2'")))
 
 check("⑨ 版本滚动到 2.0.0，manifest / 文档 / 安装表 / 预览字样一致",
-      CUR == "2.0.0" and
+      CUR == "2.0.2" and
       ("version                    = " + CUR) in
           open(os.path.join(ROOT, "src", "manifest"), encoding="utf-8").read() and
       ("**" + CUR + "（当前版本）**") in
           open(os.path.join(ROOT, "docs", "CHANGELOG.md"), encoding="utf-8").read() and
       "### 1.1.30 新增了什么" in open(os.path.join(ROOT, "docs", "使用说明.md"),
                                       encoding="utf-8").read() and
-      "ipsense_2.0.0_all.fpk" in open(os.path.join(ROOT, "README.md"),
+      "ipsense_2.0.2_all.fpk" in open(os.path.join(ROOT, "README.md"),
                                        encoding="utf-8").read() and
       "1.1.25 起提交单分" in _h38)
 
@@ -3554,14 +3782,14 @@ check("⑤ CSS 无 .btn-note 孤儿样式，输入框仍 flex:1 占满",
       "1.1.26：画像里的行内" in _c39)
 
 check("⑥ 版本滚动到 2.0.0：gateway / manifest / README 安装表",
-      CUR == "2.0.0" and 'VERSION = "2.0.0"' in _g39 and
-      "version                    = 2.0.0" in _m39 and
-      all(k in _r39 for k in ("ipsense_2.0.0_all.fpk",
-          "ipsense_2.0.0_x86.fpk", "ipsense_2.0.0_arm.fpk")))
+      CUR == "2.0.2" and 'VERSION = "2.0.2"' in _g39 and
+      "version                    = 2.0.2" in _m39 and
+      all(k in _r39 for k in ("ipsense_2.0.2_all.fpk",
+          "ipsense_2.0.2_x86.fpk", "ipsense_2.0.2_arm.fpk")))
 
-_seg39 = _cl39.split("**2.0.0（当前版本）**")[1].split("**1.1.30**")[0]
+_seg39 = _cl39.split("**2.0.2（当前版本）**")[1].split("**1.1.30**")[0]
 check("⑦ 更新日志简版按规范新增 2.0.0，1.1.30 自动降级",
-      "**2.0.0（当前版本）**" in _cl39 and
+      "**2.0.2（当前版本）**" in _cl39 and
       "**1.1.29（当前版本）**" not in _cl39 and
       "**1.1.27**" in _cl39 and
       _seg39.count("🧩") >= 3 and
@@ -3572,15 +3800,15 @@ check("⑧ 文档同步：使用说明 / 详版 README / 排障指南 / 页脚 /
       "### 1.1.30 新增了什么" in _u39 and
       "1.1.26 起画像标注行只保留输入框" in _h39 and
       "行内「保存并加入提交单」按钮已移除" in _t39 and
-      "**2.0.0（当前版本）**" in _dr39 and
+      "**2.0.2（当前版本）**" in _dr39 and
       "标注行有个点了没反应" in _r39 and
       "26 条常见问题" in _t39 and
       "1.1.24 起改为弹窗" in _u39)
 
 check("⑨ 预览生成器与产物版本同步 2.0.0，离线 health mock 跟着走",
-      "version:'2.0.0'" in _p39 and
+      "version:'2.0.2'" in _p39 and
       "1.1.27" not in _p39 and
-      "version:'2.0.0'" in _pv39 and
+      "version:'2.0.2'" in _pv39 and
       "1.1.26 起画像标注行只保留输入框" in _pv39)
 
 check("⑩ 红线与后端零改动：只动前端，orders / gateway 接口不变",
@@ -3625,14 +3853,14 @@ _man40 = open(os.path.join(ROOT, "src", "manifest"), encoding="utf-8").read()
 _d40 = open(os.path.join(ROOT, "docs", "agent-bridge.md"), encoding="utf-8").read()
 
 check("① 版本滚动到 2.0.0：gateway / manifest / CHANGELOG / 详版 / 安装表 / 预览",
-      CUR == "2.0.0" and 'VERSION = "2.0.0"' in _g40 and
-      "version                    = 2.0.0" in _man40 and
-      "**2.0.0（当前版本）**" in _cl40 and
-      "**2.0.0（当前版本）**" in _dr40 and
+      CUR == "2.0.2" and 'VERSION = "2.0.2"' in _g40 and
+      "version                    = 2.0.2" in _man40 and
+      "**2.0.2（当前版本）**" in _cl40 and
+      "**2.0.2（当前版本）**" in _dr40 and
       "### 1.1.30 新增了什么" in _u40 and
-      all(k in _r40 for k in ("ipsense_2.0.0_all.fpk",
-          "ipsense_2.0.0_x86.fpk", "ipsense_2.0.0_arm.fpk")) and
-      "version:'2.0.0'" in _p40 and "version:'2.0.0'" in _pv40 and
+      all(k in _r40 for k in ("ipsense_2.0.2_all.fpk",
+          "ipsense_2.0.2_x86.fpk", "ipsense_2.0.2_arm.fpk")) and
+      "version:'2.0.2'" in _p40 and "version:'2.0.2'" in _pv40 and
       gateway.render_index().decode("utf-8").count("2.0.0") >= 1)
 
 check("② 后端新增 /api/keyauth/state 与 /api/keyauth/revoke，主包零系统命令",
@@ -3784,7 +4012,7 @@ check("⑬ 文档与使用说明：密钥授权区 / 撤销 / 26 条常见问题
       "26 条常见问题" in _t40 and "密钥授权区" in _t40 and
       "想收回给 AI 的 SSH 授权" in _r40 and
       "Permission denied" in _r40 and
-      "## 当前版本：2.0.0" in _dr40)
+      "## 当前版本：2.0.2" in _dr40)
 
 try:
     import subprocess as _sp40
@@ -3818,15 +4046,15 @@ _ka41 = open(os.path.join(SERVER, "keyauth.py"), encoding="utf-8").read()
 _k41 = open(os.path.join(ROOT, "skills", "ipsense-agent-bridge", "SKILL.md"), encoding="utf-8").read()
 
 check("① 版本滚动到 2.0.0：gateway / manifest / CHANGELOG / 详版 / 使用说明 / 安装表 / 预览 / agent-bridge",
-      CUR == "2.0.0" and 'VERSION = "2.0.0"' in _g41 and
-      "version                    = 2.0.0" in _man41 and
-      "**2.0.0（当前版本）**" in _cl41 and
-      "**2.0.0（当前版本）**" in _dr41 and
-      "## 当前版本：2.0.0" in _dr41 and
+      CUR == "2.0.2" and 'VERSION = "2.0.2"' in _g41 and
+      "version                    = 2.0.2" in _man41 and
+      "**2.0.2（当前版本）**" in _cl41 and
+      "**2.0.2（当前版本）**" in _dr41 and
+      "## 当前版本：2.0.2" in _dr41 and
       "### 1.1.30 新增了什么" in _u41 and
-      all(k in _r41 for k in ("ipsense_2.0.0_all.fpk",
-          "ipsense_2.0.0_x86.fpk", "ipsense_2.0.0_arm.fpk")) and
-      "version:'2.0.0'" in _p41 and "version:'2.0.0'" in _pv41 and
+      all(k in _r41 for k in ("ipsense_2.0.2_all.fpk",
+          "ipsense_2.0.2_x86.fpk", "ipsense_2.0.2_arm.fpk")) and
+      "version:'2.0.2'" in _p41 and "version:'2.0.2'" in _pv41 and
       "1.1.30 起" in _d41)
 
 check("② 右上角入口在 orders-head 内、关闭左侧，带生效授权数角标与 aria",
@@ -3888,9 +4116,9 @@ check("⑨ 红线不变：后端零系统命令、主包无 iptables、只观测
       "完全交给外部 agent" in _man41)
 
 check("⑩ 文档同步 2.0.0：简版 / 详版 / 使用说明 / 排障 26 条 / 速查表 / agent-bridge",
-      "**2.0.0（当前版本）**" in _cl41 and
+      "**2.0.2（当前版本）**" in _cl41 and
       "修复不同缩放下密钥授权挤压四区列表" in _cl41 and
-      "## 当前版本：2.0.0 · 大版本更新" in _dr41 and
+      "## 当前版本：2.0.2 · 大版本更新" in _dr41 and
       "多缩放显示修复" in _dr41 and
       "### 1.1.30 新增了什么" in _u41 and
       "26 条常见问题" in _t41 and "1.1.30" in _t41 and
@@ -3911,7 +4139,7 @@ check("⑫ 历史链路未回归：1.1.26 输入框 / 1.1.25 四区 / 1.1.24 提
       "无需二次确认" in _k41 and "争议" in _k41)
 
 check("⑬ 更新日志简版按规范：2.0.0 置顶 / 1.1.30 降级 / 三种 emoji / 版本纯数字",
-      "**2.0.0（当前版本）**" in _cl41 and "**1.1.27**" in _cl41 and
+      "**2.0.2（当前版本）**" in _cl41 and "**1.1.27**" in _cl41 and
       "**1.1.29（当前版本）**" not in _cl41 and
       not any(x in _cl41.split("**1.1.29**")[0] for x in
               ("✨", "⌨️", "🧹", "📦", "🛡️", "📊", "🔧", "⚡", "v1.1.30")))
@@ -4039,7 +4267,7 @@ check("⑪ agent-bridge 文档单通道口径：只写原生 / 通道收敛 / �
 check("⑫ 红线不变：主包零系统命令、无 fw.conf/iptables、版本滚到 2.0.0（正式发版）",
       all(not re.search(r"\b(iptables|fw\.conf|security_service|_native_add)\b", s)
           for s in (_g42, _o42, _ka42)) and
-      'VERSION = "2.0.0"' in _g42 and
+      'VERSION = "2.0.2"' in _g42 and
       "只观测、不封禁、不改防火墙、不自动处置" in _k42 and
       "不代执行" in _k42 and "不碰防火墙" in _k42)
 
@@ -4171,7 +4399,7 @@ check("⑦ 验证清单四项 + 排障指引齐全",
       "四项都过才算装好" in _k44)
 
 check("⑧ 版本对应表：主包 1.1.29 正式版 / 1.1.27 / 通道收敛",
-      "VERSION = 2.0.0" in _k44 and "1.1.27" in _k44 and
+      "VERSION = 2.0.2" in _k44 and "1.1.27" in _k44 and
       "「1.1.29」" in _k44 and "通道收敛 2026-11-23" in _k44 and
       "skill 侧的规矩 / CLI 更新通常不要求重新打包 FPK" in _k44)
 
@@ -4396,14 +4624,14 @@ check("⑨ 设置页新增「过滤软件自身访问」开关",
       "sw('filter_self_web', '过滤软件自身访问'" in _j46)
 check("⑩ 预览 mock 只有主裁决 / 参考两行，版本跟随 2.0.0",
       "role:'主裁决'" in _p46 and "role:'参考'" in _p46 and
-      "online_sources:1" in _p46 and "version:'2.0.0'" in _pv46 and
+      "online_sources:1" in _p46 and "version:'2.0.2'" in _pv46 and
       "ip-api.com" not in _p46 and "ipinfo.io" not in _p46)
 check("⑪ 全仓版本与当前版本文档口径统一",
-      "version                    = 2.0.0" in _man46 and
-      "**2.0.0（当前版本）**" in _ch46 and
-      "ipsense_2.0.0_all.fpk" in _rm46 and
+      "version                    = 2.0.2" in _man46 and
+      "**2.0.2（当前版本）**" in _ch46 and
+      "ipsense_2.0.2_all.fpk" in _rm46 and
       "### 1.1.30 新增了什么" in _u46 and
-      "## 当前版本：2.0.0 · 大版本更新" in _dr46 and
+      "## 当前版本：2.0.2 · 大版本更新" in _dr46 and
       "离线主裁决" in _j46 and "离线主裁决" in _u46)
 
 # === 47. 2.0.0 B2：主界面平级 tab / 移动端 / 设置卡片弹窗 ===
@@ -4432,7 +4660,11 @@ check("③ view 用 grid 叠加且不用 display:none（地图 SDK 尺寸不丢�
       ".views.layout-scroll{display:block}" in _c47 and
       "display:none" not in _c47.split(".views{display:grid")[1].split(".tools-card")[0])
 check("④ 前端有平级 tab 状态机与布局记忆",
-      "var VIEW_IDS = ['overview', 'analysis', 'records', 'tools'];" in _j47 and
+      # 2026-12-11：用户拍板新增第 5 个主 tab「连接与流量」→ VIEW_IDS 契约由 4 项
+      # 升为 5 项。这里仍是**精确字面量匹配**（不放宽成「包含 tools 即可」），
+      # 并额外要求 'net' 必须在序列里且位置在 records 之后、tools 之前。
+      "var VIEW_IDS = ['overview', 'analysis', 'records', 'net', 'tools'];" in _j47 and
+      "var VIEW_IDS = ['overview', 'analysis', 'records', 'tools'];" not in _j47 and
       "function switchMainView(v)" in _j47 and
       "function initMainTabs()" in _j47 and
       "ipsense.mainView" in _j47 and "ipsense.layout" in _j47 and
@@ -4463,8 +4695,8 @@ check("⑨ 离线预览已同步 B2（内联 index / app / style）",
       'id="mainTabs"' in _pv47 and "function initMainTabs()" in _pv47 and
       'id="settingsTabs"' in _pv47 and ".views{display:grid" in _pv47)
 check("⑩ B5 完成后已正式滚版到 2.0.0",
-      'VERSION = "2.0.0"' in open(os.path.join(SERVER, "gateway.py"), encoding="utf-8").read() and
-      "version                    = 2.0.0" in
+      'VERSION = "2.0.2"' in open(os.path.join(SERVER, "gateway.py"), encoding="utf-8").read() and
+      "version                    = 2.0.2" in
       open(os.path.join(ROOT, "src", "manifest"), encoding="utf-8").read())
 
 
@@ -4833,8 +5065,8 @@ check("⑱ 预览页同源 mock 由真实后端生成、6 个接口分支齐备�
           ("state", "channels", "history", "config", "test", "dispatch")))
 
 check("⑲ 正式版已滚到 2.0.0（B5 完成）",
-      CUR == "2.0.0" and 'VERSION = "2.0.0"' in _g48 and
-      "version                    = 2.0.0" in
+      CUR == "2.0.2" and 'VERSION = "2.0.2"' in _g48 and
+      "version                    = 2.0.2" in
       open(os.path.join(ROOT, "src", "manifest"), encoding="utf-8").read())
 
 # === 49. 2.0.0 B4：地图动效覆盖层 / 启动加载动画 / 渲染性能 ===
@@ -4845,11 +5077,11 @@ _h49 = open(os.path.join(UI, "index.html"), encoding="utf-8").read()
 _pv49 = open(os.path.join(ROOT, "build", "preview-ipsense.html"), encoding="utf-8").read()
 _mp49 = open(os.path.join(ROOT, "tools", "make_preview.py"), encoding="utf-8").read()
 _set49 = open(os.path.join(SERVER, "settings.py"), encoding="utf-8").read()
-_fx49 = _j49[_j49.index("// ================= 2.0.0 B4"):
-             _j49.index("var canvasTimer = null;")]
+# 2.0：B4 FX 覆盖层 + 雷达已被 map/energy.js 的能量涌入层取代
+_fx49 = _mener
 _anim49 = _j49[_j49.index("function startCanvasAnim()"):
                _j49.index("function stopCanvasAnim()")]
-_setmode49 = _j49[_j49.index("// 2.0.0 B4：切视图立即重画 FX"):
+_setmode49 = _j49[_j49.index("function setMapMode(mode, save)"):
                   _j49.index("function bindMapMode()")]
 _rt49 = open(os.path.join(ROOT, "build", "check_b4_runtime.py"),
              encoding="utf-8").read()
@@ -4869,62 +5101,77 @@ check("② CSS 层级：fx-layer z-index 1103 / pointer-events none / 遮罩淡�
       "@media(max-width:560px){.ml-ring" in _c49 and
       "@media(prefers-reduced-motion:reduce){.ml-ring" in _c49)
 
-check("③ 合规：FX 只画应用自有数据，声明不绘边界、不建 SDK geometry、不拉外部边界数据",
+# 2.0.2：加载遮罩从「通用单环 spinner」改成「IP 汇聚到本机」主题动效。
+# 关键约束：遮罩底色必须不透明（半透明会透出底下地图文字）、光束亮头朝圆心、
+# 六个 --d 错开 1/6 周期、reduced-motion 下必须整体静止而不是半动半静。
+check("②b 加载遮罩主题化：六道汇聚光束 + 中心本机光点 + 刻度环 + 脉冲环 + 三步进度",
+      _h49.count('class="ml-in"') == 6 and
+      all(('--a:%ddeg' % a) in _h49 for a in (0, 60, 120, 180, 240, 300)) and
+      'class="ml-core"' in _h49 and 'class="ml-orbit"' in _h49 and
+      'class="ml-pulse"' in _h49 and 'class="ml-halo"' in _h49 and
+      'class="ml-dots"' in _h49 and 'class="ml-steps"' in _h49 and
+      _h49.count("<span>") >= 3 and
+      ".ml-in:after" in _c49 and
+      "@keyframes mlIn" in _c49 and "@keyframes mlCore" in _c49 and
+      "@keyframes mlStep" in _c49 and "@keyframes mlDot" in _c49 and
+      "var(--ml-r1)" in _c49 and "var(--ml-r0)" in _c49)
+
+check("②c 遮罩底色不透明（半透明会透出底下地图标签文字）",
+      "background:radial-gradient(620px 340px at 50% 45%,#10294a,#071122)" in _c49 and
+      "rgba(16,42,74,.9" not in _c49)
+
+check("②d reduced-motion 必须让全部新部件静止，且窄屏只改 --ml-r1/--ml-r0 变量",
+      ".ml-ring,.ml-pulse,.ml-orbit,.ml-halo,.ml-core," in _c49 and
+      ".ml-in,.ml-dots i,.ml-steps span{animation:none}" in _c49 and
+      ".ml-stage{width:128px;height:128px;--ml-r1:68px;--ml-r0:12px}" in _c49)
+
+check("③ 合规：能量层只画应用自有数据，声明不绘边界、不建 SDK geometry、不拉外部边界数据",
       "不绘制任何国界、海岸线或行政区划边界" in _fx49 and
       "边界一律以官方底图为准" in _fx49 and
       not any(k in _fx49 for k in
               ("MultiPolyline", "setGeometries(", "syncGeos(", "GeoJSON",
                "fetch(", "XMLHttpRequest", "new Image(", "createTMaps(")) and
-      "ctx.ellipse(" in _fx49 and "ctx.arc(" in _fx49)
+      "ctx.arc(" in _fx49)
 
 check("④ 四引擎 project 像素投影齐备，坐标系与各自 coord 一致",
-      _j49.count("project: function (m, lat, lng)") == 4 and
-      "projectToContainer(new window.TMap.LatLng(lat, lng))" in _j49 and
-      "m.lngLatToContainer([lng, lat])" in _j49 and
-      "m.pointToPixel(new window.BMapGL.Point(c.lng, c.lat))" in _j49 and
-      "m.lngLatToContainer(new window.T.LngLat(c.lng, c.lat))" in _j49 and
-      "var c = gcjToBd(lat, lng);" in _j49 and
-      "var c = gcjToWgs(lat, lng);" in _j49 and
-      "var p = eng.project ? eng.project(nativeOf(m), lat, lng) : null;" in _fx49 and
-      "if (!S.tmapReady) return fallback;" in _fx49)
+      _meng.count("project: function (m, lat, lng)") == 4 and
+      "projectToContainer(new root.TMap.LatLng(lat, lng))" in _meng and
+      "m.lngLatToContainer([lng, lat])" in _meng and
+      "m.pointToPixel(new root.BMapGL.Point(c.lng, c.lat))" in _meng and
+      "m.lngLatToContainer(new root.T.LngLat(c.lng, c.lat))" in _meng and
+      "var c = gcjToBd(lat, lng);" in _meng and
+      "var c = gcjToWgs(lat, lng);" in _meng and
+      "var p = eng.project(map, lat, lng);" in _meng)
 
-check("⑤ drawFx 三件事：有 KEY 才补流动光点 / 出口 IP 雷达波纹 / 5 秒新点渐显渐隐",
-      "S.arcAnimate && S.tmapReady && which !== 'geo'" in _fx49 and
-      "var q = fxArcPoint(p.g, t);" in _fx49 and
-      "ctx.ellipse(hp[0], hp[1], r, r * 0.62" in _fx49 and
-      "fxPickReveal(which, now)" in _fx49 and
-      "REVEAL_MS" in _fx49 and "LIFE_MS" in _fx49 and
-      "ctx.globalAlpha = alpha" in _fx49 and
-      "ctx.globalAlpha = 0.92" in _fx49)
+check("⑤ 能量层三件事：暗底线 / 离散能量包沿弧线涌向本机 / 抵达时本机吸收闪光（⛔ 无雷达）",
+      "ctx.globalAlpha = BASE_ALPHA * 0.55;" in _fx49 and
+      "var head = NS.easeIn(pu.ph);" in _fx49 and
+      "var boost = 1 + 0.9 * arrive;" in _fx49 and
+      "ctx.ellipse(" not in _fx49 and "ctx.rotate(" not in _fx49)
 
-check("⑥ 性能护栏：5 秒投放 / 光点上限 240 / 单 path 批量 fill / DPR / 后台暂停",
-      "REVEAL_MS: 5000" in _fx49 and "MAX_DOTS: 240" in _fx49 and
-      "REVEAL_N: 5" in _fx49 and "RINGS: 3" in _fx49 and
+check("⑥ 性能护栏：能量包上限 520 / 拖尾 9 段 / 按档分组描边 / DPR / 后台暂停",
+      "var MAX_PULSES = 520;" in _fx49 and "var SEG = 9;" in _fx49 and
       "ctx.beginPath();" in _fx49 and "ctx.fill();" in _fx49 and
-      "if (c.width !== pw || c.height !== ph)" in _fx49 and
+      "if (el.width !== pw || el.height !== ph)" in _mcore and
       "if (document.hidden) return;" in _anim49 and
       "}, 60);" in _anim49)
 
-check("⑦ 统一动画循环：有 / 无 KEY 都驱动 drawFx，无 KEY 才额外重绘 Canvas",
-      "try { drawFx(); } catch (e) {}" in _anim49 and
-      "if (!S.tmapReady) { drawCanvas('world'); drawCanvas('cn'); }" in _anim49 and
+check("⑦ 统一动画循环：有 / 无 KEY 都驱动同一套能量层重绘",
+      "try { drawCanvas('world'); drawCanvas('cn'); } catch (e) {}" in _anim49 and
       "if (S.tmapReady || document.hidden) return;" not in _anim49 and
       "S.anim += 2;" in _anim49)
 
 check("⑧ 加载遮罩：loadAll 完成淡出 + 6 秒兜底 + dataset 标记",
       "loadAll().then(hideMapLoading).catch(hideMapLoading);" in _j49 and
       "setTimeout(hideMapLoading, 6000);" in _j49 and
-      "document.body.dataset.mapLoading = 'off'" in _fx49 and
-      "function hideMapLoading()" in _fx49)
+      "document.body.dataset.mapLoading = 'off'" in _j49 and
+      "function hideMapLoading()" in _j49)
 
-check("⑨ 设置页三个动效开关 + 旧『静态弧线不做逐帧动画』口径已纠正",
-      all(("sw('%s'" % k) in _j49 for k in
-          ("map_fx", "map_fx_scan", "map_fx_reveal")) and
+check("⑨ 设置页只留一个动效总开关（雷达 / 新点渐显两个开关已随功能删除）",
+      "sw('map_fx'" in _j49 and
+      "sw('map_fx_scan'" not in _j49 and "sw('map_fx_reveal'" not in _j49 and
       "底图模式为静态弧线，不做逐帧动画" not in _j49 and
-      "2.0.0 起底图 / 散点两条路径都有流动光点" in _j49 and
       "S.fx.on = S.cfg.map_fx !== false;" in _j49 and
-      "S.fx.scan = S.cfg.map_fx_scan !== false;" in _j49 and
-      "S.fx.revealOn = S.cfg.map_fx_reveal !== false;" in _j49 and
       "'map_base'" in _j49)
 
 check("⑩ 配置白名单 / 预览 mock / 预览页三者同源",
@@ -4936,11 +5183,11 @@ check("⑩ 配置白名单 / 预览 mock / 预览页三者同源",
       "map_fx:true" in _pv49 and "worldFx" in _pv49 and
       'class="fx-layer"' in _pv49 and "hideMapLoading" in _pv49)
 
-check("⑪ 切视图清 reveal / 清旧层残留 / 立即重画 FX",
-      "S.fx.reveal = []" in _setmode49 and
-      "clearRect(0, 0, c.width, c.height)" in _setmode49 and
-      "drawFx();" in _setmode49 and
-      "Object.keys(FX.IDS).forEach" in _setmode49)
+check("⑪ 切视图立即重绘（geo 走气泡 / globe 走地球 / 其余走能量层）",
+      "drawGeo();" in _setmode49 and
+      "try { startGlobe(); } catch (e) {}" in _setmode49 and
+      "requestMapDraw(true);" in _setmode49 and
+      "Object.keys(MAP_MODE_LAYERS).forEach" in _setmode49)
 
 check("⑫ B4 无头运行时探针存在且覆盖绘制像素 / 淡出 / 切视图重画",
       "worldFxPainted" in _rt49 and "geoFxPaintedAfterSwitch" in _rt49 and
@@ -4948,9 +5195,9 @@ check("⑫ B4 无头运行时探针存在且覆盖绘制像素 / 淡出 / 切视
       "jsErrors" in _rt49)
 
 check("⑬ 正式版已滚到 2.0.0（B5 完成）",
-      CUR == "2.0.0" and 'VERSION = "2.0.0"' in
+      CUR == "2.0.2" and 'VERSION = "2.0.2"' in
       open(os.path.join(SERVER, "gateway.py"), encoding="utf-8").read() and
-      "version                    = 2.0.0" in
+      "version                    = 2.0.2" in
       open(os.path.join(ROOT, "src", "manifest"), encoding="utf-8").read())
 
 print("\n=== 50. 2.0.0 B5 卫星底图合规 + lucky 解析器框架（D 路径） ===")
@@ -4968,8 +5215,10 @@ _lucky50 = _cl50[_cl50.index("# ---------- 2.0.0 B5 · lucky 日志解析器框�
                  _cl50.index("def knock_pick(d, keys):")]
 _parsers50 = _cl50[_cl50.index("    def parse_lucky_web(self, line"):
                    _cl50.index("    def set_verifier(self, verifier):")]
-_eng50 = _j50[_j50.index("      // 2.0.0 B5：卫星底图（腾讯 GL JS 官方 SDK，合规链路内）"):
-              _j50.index("      build: function () { return window.TMap; }")]
+# 2.0：四家引擎表整体搬到 map/engine.js；只切 ENGINES 块，
+# 不含下面 PROVIDERS 里的 SDK URL（那些必然带 https:// 与 key=）
+_eng50 = _meng[_meng.index("  var ENGINES = {"):
+             _meng.index("  NS.ENGINES = ENGINES;")]
 _sat50 = _j50[_j50.index("  // ===== 2.0.0 B5 · 卫星底图"):
               _j50.index("  // ===== B5 卫星底图结束 =====")]
 
@@ -5068,7 +5317,7 @@ check("⑩ 卫星底图只走腾讯 GL JS 官方 setBaseMap，无裸瓦片 / 境
       not any(k in _eng50 for k in
               ("TileLayer", "http://", "https://", "Google", "Bing", "Esri",
                "OpenStreetMap", "Mapbox", "WMTS", "GetTile", "key=", "tk=")) and
-      _j50.count("setBaseMap: function (m, mode)") == 1)
+      _meng.count("setBaseMap: function (m, mode)") == 1)
 
 check("⑪ 合规说明：边界以官方底图为准 / 审图号 / 版权 / 自申请 KEY / 禁境外源",
       '<select data-k="map_base" id="cfgMapBase">' in _j50 and
@@ -5083,7 +5332,7 @@ check("⑪ 合规说明：边界以官方底图为准 / 审图号 / 版权 / 自
 check("⑫ 卫星底图接线：createTMaps 应用 / 变更走 rebuildMap / 注记与诊断同步",
       "applyMapBase();" in _j50 and
       "if (typeof eng.setBaseMap !== 'function') return;" in _sat50 and
-      "eng.setBaseMap(nativeOf(m), S.mapBase)" in _sat50 and
+      "eng.setBaseMap(m, S.mapBase)" in _sat50 and
       "['底图样式', mapBaseLabel()" in _j50 and
       "'map_base']" in _j50 and
       _j50.count("mapBaseLabel()") >= 4)
@@ -5120,10 +5369,10 @@ check("⑯ 可复现脚本 / 运行时探针 / 正式版已滚到 2.0.0",
       _ab50.count("sub(") >= 20 and
       "B5 apply done" in _ab50 and
       "cfgMapBase" in _rt50 and "lucky_web" in _rt50 and "jsErrors" in _rt50 and
-      CUR == "2.0.0" and
-      'VERSION = "2.0.0"' in
+      CUR == "2.0.2" and
+      'VERSION = "2.0.2"' in
       open(os.path.join(SERVER, "gateway.py"), encoding="utf-8").read() and
-      "version                    = 2.0.0" in
+      "version                    = 2.0.2" in
       open(os.path.join(ROOT, "src", "manifest"), encoding="utf-8").read())
 
 
@@ -5151,39 +5400,40 @@ _n51 = open(os.path.join(SERVER, "notifier.py"), encoding="utf-8").read()
 _ny51 = open(os.path.join(SERVER, "notify.py"), encoding="utf-8").read()
 _clr51 = open(os.path.join(SERVER, "collector.py"), encoding="utf-8").read()
 check("① 运行时版本正式跳到 2.0.0（不再是 1.1.30，也不跳过 1.1.31~1.1.34）",
-      CUR == "2.0.0" and 'VERSION = "2.0.0"' in _g51 and
-      "version                    = 2.0.0" in _m51 and
+      CUR == "2.0.2" and 'VERSION = "2.0.2"' in _g51 and
+      "version                    = 2.0.2" in _m51 and
       "version                    = 1.1.30" not in _m51 and
       all(("version                    = 1.1.%d" % x) not in _m51
           for x in range(31, 35)))
 check("② 更新日志简版 2.0.0 置顶、1.1.30 降级为历史行、无 1.1.29 当前版本残留",
-      "**2.0.0（当前版本）**" in _cl51 and
+      "**2.0.2（当前版本）**" in _cl51 and
       "**1.1.30（当前版本）**" not in _cl51 and
       "**1.1.30**" in _cl51 and "**1.1.29**" in _cl51 and
-      _cl51.index("**2.0.0（当前版本）**") < _cl51.index("**1.1.30**") and
+      _cl51.index("**2.0.2（当前版本）**") < _cl51.index("**1.1.30**") and
       "全仓版本滚动至 2.0.0" in _cl51)
 check("③ 三层结构与规范：纯数字版本号 / 三种 emoji / 一条一行 / 无空话",
       all(k not in _cl51.split("**1.1.30**")[0] for k in
           ("v2.0.0", "✨", "⌨️", "🧹", "📦", "🛡️", "📊", "优化体验",
            "修复若干问题", "本次更新")) and
-      _cl51.split("**2.0.0（当前版本）**")[1].split("**1.1.30**")[0].count("🧩") >= 3)
+      _cl51.split("**2.0.2（当前版本）**")[1].split("**1.1.30**")[0].count("🧩") >= 3)
 check("④ 8 份文档与页脚版本同步（详版 / 使用说明 / 排障 / 安装表 / agent-bridge / SKILL / 页脚）",
-      "## 当前版本：2.0.0 · 大版本更新" in _dr51 and
-      "**2.0.0（当前版本）**" in _dr51 and
-      "### 2.0.0 新增了什么" in _u51 and "### 1.1.30 新增了什么" in _u51 and
+      "## 当前版本：2.0.2 · 大版本更新" in _dr51 and
+      "**2.0.2（当前版本）**" in _dr51 and
+      "### 2.0.2 新增了什么" in _u51 and "### 1.1.30 新增了什么" in _u51 and
       "2.0.0 起预警只外发" in _t51 and "2.0.0 起应用不内置任何有效密钥" in _t51 and
-      all(k in _rm51 for k in ("ipsense_2.0.0_all.fpk",
-                              "ipsense_2.0.0_x86.fpk", "ipsense_2.0.0_arm.fpk")) and
-      "主包 2.0.0 起新增平级 tab" in _ab51 and
-      "| 主包 `VERSION = 2.0.0` |" in _k51 and "「2.0.0」" in _k51 and
-      '<span id="footInfo">2.0.0 大版本' in _h51)
+      all(k in _rm51 for k in ("ipsense_2.0.2_all.fpk",
+                              "ipsense_2.0.2_x86.fpk", "ipsense_2.0.2_arm.fpk")) and
+      "主包 2.0.1 起新增五卡简化" in _ab51 and
+      "主包 2.0.2 起新增首次启动自动弹" in _ab51 and
+      "| 主包 `VERSION = 2.0.2` |" in _k51 and "「2.0.2」" in _k51 and
+      '<span id="footInfo">2.0.2：' in _h51)
 check("⑤ 前端 / 汇总 / 预览同源：版本文案与数据口径随版滚动",
-      "version:'2.0.0'" in _p51 and "version:'2.0.0'" in _pv51 and
+      "version:'2.0.2'" in _p51 and "version:'2.0.2'" in _pv51 and
       "2.0.0 起预警通知仅外发消息" in _sm51 and
-      "2.0.0 大版本" in gateway.render_index().decode("utf-8") and
+      "2.0.2：" in gateway.render_index().decode("utf-8") and
       "1.1.30 起归属判定改为" in gateway.render_index().decode("utf-8"))
 check("⑥ 静态 2.0.0 徽章与运行时版本一致（历史遗留自动消解）",
-      '<span class="tag tag-blue">2.0.0</span>' in _h51 and CUR == "2.0.0")
+      '<span class="tag tag-blue">2.0.2</span>' in _h51 and CUR == "2.0.2")
 check("⑦ B2 回归：4 平级 view / grid 叠加 / 设置卡片 / 移动端断点",
       'id="mainTabs"' in _h51 and 'id="views"' in _h51 and
       all(('data-view="%s"' % v) in _h51 for v in
@@ -5199,11 +5449,13 @@ check("⑧ B3 回归：10 渠道 / 独立存储 / 6 个 API / 严格纯外发",
       all(('"/api/notify/%s"' % x) in _g51 for x in
           ("state", "channels", "history", "config", "test", "dispatch")) and
       'data-pane="notify"' in _j51 and "notify.json" in _n51)
-check("⑨ B4 回归：三张 FX 覆盖层 / 加载遮罩 / 统一动画循环",
-      all(('id="%sFx"' % x) in _h51 for x in ("world", "cn", "geo")) and
-      'id="mapLoading"' in _h51 and ".fx-layer{" in _c51 and
-      "function drawFx()" in _j51 and "function fxProject(" in _j51 and
-      "function hideMapLoading()" in _j51 and "FX.REVEAL_MS" in _j51)
+check("⑨ B4 回归（2.0 已重写）：三张画布叠加层 / 加载遮罩 / 统一动画循环",
+      all(('id="%sCanvas"' % x) in _h51 for x in ("world", "cn", "geo", "globe")) and
+      'id="mapLoading"' in _h51 and
+      "EnergyLayer.prototype.draw" in _mener and
+      "BubbleMap.prototype.draw" in _mbub and
+      "function hideMapLoading()" in _j51 and
+      "function startCanvasAnim()" in _j51)
 check("⑩ B5 回归：腾讯卫星 setBaseMap / 合规说明 / Lucky 解析器框架",
       "setBaseMap" in _j51 and "satellite" in _j51 and
       'data-k="map_base"' in _j51 and ".compliance-note{" in _c51 and
@@ -5216,7 +5468,8 @@ check("⑪ 合规红线不变：四家引擎白名单 / 占位符 KEY / 不绘�
       'ENGINES = ("tmap", "amap", "bmapgl", "tianditu")' in _prov51 and
       "MAP_KEY_PLACEHOLDER" in _prov51 and "BLOCKED_HINTS" in _prov51 and
       '"google"' in _prov51 and "边界一律以官方底图为准" in _prov51 and
-      "不绘制任何国界、海岸线或行政区划边界" in _j51)
+      "不绘制任何国界、海岸线或行政区划边界" in _mener and
+      "⛔ 本文件不含任何有效密钥" in _meng)
 check("⑫ 主包红线不变：只观测 / 不封禁 / 不改防火墙 / 不自动处置",
       "主包只观测、不封禁、不改防火墙、不自动处置" in _h51 and
       "永远不改防火墙设置" in _h51 and
@@ -5241,9 +5494,10 @@ check("⑯ 开发期脚本与四个运行时探针齐备，可作为 2.0.0 验�
            "apply_b4.py", "apply_b5.py", "check_b2_runtime.py",
            "check_b3_runtime.py", "check_b4_runtime.py", "check_b5_runtime.py")))
 check("⑰ manifest 的 changelog 与 desc 均前置 2.0.0 总述",
-      "2.0.0 大版本更新" in _m51 and "2.0.0 大版本" in _m51)
+      "2.0.2 首次启动引导与图标更新" in _m51 and "2.0.2 首次启动引导" in _m51 and
+      "2.0.1 界面打磨与信息补全" in _m51)
 check("⑱ health 接口返回 2.0.0（运行时契约）",
-      '"version": VERSION' in _g51 and CUR == "2.0.0")
+      '"version": VERSION' in _g51 and CUR == "2.0.2")
 
 
 print("=== 52. 2.0.0 地图 / 设置界面返工（图片反馈六项） ===")
@@ -5253,14 +5507,14 @@ _c52 = open(os.path.join(UI, "style.css"), encoding="utf-8").read()
 _se52 = open(os.path.join(SERVER, "settings.py"), encoding="utf-8").read()
 _mp52 = open(os.path.join(ROOT, "tools", "make_preview.py"), encoding="utf-8").read()
 _pv52 = open(os.path.join(ROOT, "build", "preview-ipsense.html"), encoding="utf-8").read()
-_fx52 = _j52[_j52.index("// ================= 2.0.0 B4"):
-             _j52.index("var canvasTimer = null;")]
+_fx52 = _mener
 _dm52 = _j52[_j52.index("function drawMaps(force)"):
              _j52.index("function requestMapDraw(force)")]
 _ct52 = _j52[_j52.index("function createTMaps()"):
-             _j52.index("// 增量同步")]
-_bg52 = _j52[_j52.index("function canvasBg("):
-             _j52.index("function drawCanvas(which)")]
+             _j52.index("function openPointInfo(hit)")]
+# 2.0：canvasBg（无 KEY 降级底图）已删，降级路径只留能量层 + 文字说明
+_bg52 = _j52[_j52.index("function energyProjector(which)"):
+             _j52.index("function bindEnergyEvents(which, c)")]
 _sv52 = _j52[_j52.index("function saveConfig()"):
              _j52.index("function exportCsv()")]
 _bn52 = _j52[_j52.index("function bindNotify()"):
@@ -5272,25 +5526,21 @@ check("① 根因修复：drawMaps 不再停动画，createTMaps / applyCfg 保�
       "if (S.fx.on) startCanvasAnim(); else stopCanvasAnim();" in _j52 and
       _j52.count("function stopCanvasAnim()") == 1)
 
-check("② 流动光点两条路径都由常驻定时器驱动（有 KEY 也不再断）",
-      "try { drawFx(); } catch (e) {}" in _j52 and
-      "if (!S.tmapReady) { drawCanvas('world'); drawCanvas('cn'); }" in _j52 and
-      "S.arcAnimate && S.tmapReady && which !== 'geo'" in _fx52)
+check("② 能量涌入两条路径都由常驻定时器驱动（有 KEY 也不再断）",
+      "try { drawCanvas('world'); drawCanvas('cn'); } catch (e) {}" in _j52 and
+      "EnergyLayer.prototype.draw = function (now)" in _fx52)
 
-check("③ 图层串位修复：每帧清掉非激活 FX canvas 的残留帧",
-      "function fxClearInactive(which)" in _fx52 and
-      "fxClearInactive(which);" in _fx52 and
-      "Object.keys(FX.IDS).forEach" in _fx52)
+check("③ 每帧整幅清屏后重画，不留上一帧残影",
+      "ctx.clearRect(0, 0, w, h);" in _fx52 and
+      "this.hits.length = 0;" in _fx52)
 
-check("④ 雷达回滚 GA：只保留三层椭圆波纹，B6 重制装饰全部移除",
-      all(k not in _fx52 for k in ("createRadialGradient", "createLinearGradient",
-          "ctx.save(); ctx.translate", "ctx.rotate(sweep)", "ctx.closePath()",
-          "扫描扇", "外圈刻度", "十字准星")) and
-      "ctx.ellipse(hp[0], hp[1], r, r * 0.62, 0, 0, Math.PI * 2)" in _fx52 and
-      "ctx.ellipse(hp[0], hp[1], r * 0.72, r * 0.45, 0, 0, Math.PI * 2)" in _fx52 and
-      "RINGS: 3" in _fx52)
+check("④ 雷达已按用户要求彻底删除（三张地图都不再有波纹 / 扫描扇 / 准星）",
+      all(k not in _fx52 for k in ("ctx.ellipse(", "ctx.rotate(", "扫描扇",
+                                    "外圈刻度", "十字准星", "RINGS")) and
+      "ctx.ellipse(" not in _mbub and
+      "map_fx_scan" not in _j52)
 
-check("⑤ 雷达回滚不越合规红线：仍只画应用自有数据，不建 SDK geometry / 不拉外部资源",
+check("⑤ 动效层不越合规红线：只画应用自有数据，不建 SDK geometry / 不拉外部资源",
       "不绘制任何国界、海岸线或行政区划边界" in _fx52 and
       not any(k in _fx52 for k in ("MultiPolyline", "setGeometries(", "fetch(",
               "new Image(", "createTMaps(", "XMLHttpRequest")))
@@ -5340,14 +5590,10 @@ check("⑫ 卫星底图无国界标注：官方 features / 下拉文案 / 合规
       "边界一律以官方合规底图为准" in _j52 and
       "禁止接入 Google / Bing / Esri / OSM" in _j52 and
       "审图号" in _j52 and "版权" in _j52 and
-      "{ type: 'satellite', features: ['base'] }" in _j52)
+      "{ type: 'satellite', features: ['base'] }" in _meng)
 
-check("⑬ 无 KEY 降级改抽象卫星质感：删除经纬网 / 不绘任何边界 / 不拉外部影像",
-      "setLineDash" not in _bg52 and
-      "c.moveTo(x, 0)" not in _bg52 and
-      "createRadialGradient" in _bg52 and
-      "程序化细颗粒" in _bg52 and
-      "非地图影像 · 未绘制任何边界" in _bg52 and
+check("⑬ 无 KEY 降级只投影坐标、不绘任何边界、不拉外部影像",
+      "M.proj(lat, M.unwrapTo(lng, Number(S.home.lng) || 114.06), b, w, h)" in _bg52 and
       "卫星风格坐标散点示意" in _j52 and
       not any(k in _bg52 for k in ("http://", "https://", "new Image(", "fetch(")))
 
@@ -5359,16 +5605,15 @@ check("⑭ 文案纠错：不再写『散点模式』/『神识』，保存指�
       "采集器在点右上角「保存配置」后自动重载" in _j52)
 
 check("⑮ 主包红线与版本不变：仍是 2.0.0，仍只观测 / 不封禁 / 不改防火墙",
-      'VERSION = "2.0.0"' in _g51 and
+      'VERSION = "2.0.2"' in _g51 and
       "主包只观测、不封禁、不改防火墙、不自动处置" in _h52 and
       "纯外发 · 只观测 · 不封禁 · 不改防火墙 · 不自动处置" in _j52)
 
-check("⑯ 预览页与产品代码同源：保存按钮 / 卫星默认 / FX 修复都进内联页",
+check("⑯ 预览页与产品代码同源：保存按钮 / 卫星默认 / 地图模块都进内联页",
       'id="btnSaveCfg"' in _pv52 and
-      "function fxClearInactive(which)" in _pv52 and
-      "function fxArcPoint(g, t)" in _pv52 and
-      "fxSdkPoint(which, q.lat, q.lng, s, home)" in _pv52 and
-      "createRadialGradient" in _pv52 and
+      "EnergyLayer.prototype.draw" in _pv52 and
+      "BubbleMap.prototype.draw" in _pv52 and
+      "NS.globeLandFlags" in _pv52 and
       "map_base:'satellite'" in _pv52 and
       "卫星影像（默认 · 无国界标注）" in _pv52)
 
@@ -5379,52 +5624,231 @@ check("⑰ 返工脚本与运行时探针齐备（可复现验收）",
 
 print("=== 53. 2.0.0 二次返工（图片反馈：光点不在线上 + 雷达回滚） ===")
 _j53 = _j52
-_fx53 = _j53[_j53.index("// ================= 2.0.0 B4"):
-             _j53.index("var canvasTimer = null;")]
+_fx53 = _mener
 _dm53 = _j53[_j53.index("function drawMaps(force)"):
              _j53.index("function requestMapDraw(force)")]
 _b7js = os.path.join(ROOT, "build", "check_b7_arc_align.py")
 _b7out = os.path.join(ROOT, "build", "_b7_arc_align.json")
 
-check("① 光点不再用 bezierAt 重算经纬度，改取 SDK 折线 sdkSegs 顶点",
-      "function fxArcPoint(g, t)" in _fx53 and
-      "g.sdkSegs" in _fx53 and
-      "var q = fxArcPoint(p.g, t);" in _fx53 and
-      "bezierAt(p.g, t)" not in _fx53)
+check("① 能量包不再重算经纬度，改沿 g.full 同一批采样点插值",
+      "NS.pointAt = function (g, t)" in _mproj and
+      "var pts = (g && g.full && g.full.length) ? g.full : null;" in _mproj and
+      "var a = NS.pointAt(pu.g, t0), b = NS.pointAt(pu.g, t1);" in _fx53 and
+      "NS.bezierAt(pu.g" not in _fx53)
 
-check("② 光点只走引擎原生投影，避免等距 fallback 与 SDK 底图坐标系错配",
-      "function fxSdkPoint(which, lat, lng, s, home)" in _fx53 and
-      "fxSdkPoint(which, q.lat, q.lng, s, home)" in _fx53 and
-      "eng.project(nativeOf(m), lat, lng)" in _fx53 and
-      "document.body.dataset.fxProjMode" in _fx53)
+check("② 能量包优先走引擎原生投影，引擎不可用才回退等距",
+      "function energyProjector(which)" in _j53 and
+      "native = M.projectorFor(providerById(S.mapProvider), map);" in _j53 and
+      "if (native) {" in _j53 and
+      "NS.projectorFor = function (provider, map)" in _meng)
 
-check("③ seam 保护：相邻点经度差 >180° 不插值，光点不横穿整幅地图",
-      "Math.abs(pts[hi].lng - pts[lo].lng) > 180" in _fx53)
+check("③ seam 保护：相邻点经度差 >180° 不插值，能量包不横穿整幅地图",
+      "if (Math.abs(pts[hi].lng - pts[lo].lng) > 180) u = 0;" in _mproj)
 
-check("④ 雷达回滚到 GA 三层椭圆波纹，B6 重制装饰全文件清除",
+check("④ 雷达与全部 B6 装饰已从全文件清除（用户 2026-12-10 要求三张地图都删）",
       all(k not in _j53 for k in ("扫描扇", "十字准星", "外圈刻度",
           "重制后更清晰", "ctx.rotate(sweep)")) and
-      "以本机 / 出口 IP 为中心一圈圈向外扩散的椭圆波纹" in _j53)
+      "ctx.ellipse(" not in _mener and "ctx.ellipse(" not in _mbub)
 
-check("⑤ 无 KEY Canvas 路径仍用 bezierAt（与 g.segs 同窗口，本来就在弧线上）",
-      "var q = bezierAt(p.g, t);" in _j53 and
-      "proj(q.lat, unwrapTo(q.lng, home.lng), b, w, h)" in _j53)
+check("⑤ 无 KEY Canvas 路径与有 KEY 路径共用同一批采样点（NS.pointAt）",
+      "NS.pointAt(pu.g, t0)" in _mener and
+      "self.project(a.lat, NS.unwrapTo(a.lng, home.lng))" in _mener)
 
-check("⑥ B6 其余修复完整保留（常驻定时器 / 清帧 / 统一保存 / 默认卫星）",
-      all(k in _j53 for k in ("function fxClearInactive(which)",
-          "FX 覆盖层定时器必须常驻", "function collectNotifySafe()",
+check("⑥ B6 其余修复完整保留（常驻定时器 / 统一保存 / 默认卫星）",
+      all(k in _j53 for k in ("function collectNotifySafe()",
           "function updateSaveBadge()", "mapBase: 'satellite'",
           "卫星影像（默认 · 无国界标注）")) and
-      "stopCanvasAnim();" not in _dm53)
+      "stopCanvasAnim();" not in _dm53 and
+      "function startCanvasAnim()" in _j53)
 
 check("⑦ 数值验证脚本与结果齐备：光点像素到 SDK 折线距离 0px",
       os.path.isfile(_b7js) and os.path.isfile(_b7out) and
       json.load(open(_b7out, encoding="utf-8")).get("fail") == 0)
 
 check("⑧ 主包红线与版本不变：2.0.0 / 只观测 / 不封禁 / 不改防火墙",
-      'VERSION = "2.0.0"' in _g51 and
+      'VERSION = "2.0.2"' in _g51 and
       "主包只观测、不封禁、不改防火墙、不自动处置" in _h52 and
       "纯外发 · 只观测 · 不封禁 · 不改防火墙 · 不自动处置" in _j53)
+
+
+print("=== 54. 2.0.0 连接与流量观测（netmon · 第 5 个主 tab） ===")
+# 2026-12-11：用户拍板「新增第 5 个主 tab 连接与流量 / 只做主包 fnOS /
+# 异常与威胁只复用 events 已有 scan / attack 判定交叉」。
+# 红线：本组只断言「只读观测」，⛔ 任何封禁 / 处置入口与封禁计数都不许出现。
+_nm54 = open(os.path.join(SERVER, "netmon.py"), encoding="utf-8").read()
+_st54 = open(os.path.join(SERVER, "store.py"), encoding="utf-8").read()
+_j54 = _j52
+_h54 = _h52
+_c54 = _c52
+_g54 = _g51
+_net54 = _j54[_j54.index("var NET = {"):_j54.index("function bindNet()")]
+# viewNet 区块（剥掉 HTML 注释后再判红线，避免把「不封禁」的说明文字算成处置入口）
+_hv54 = re.sub(r"<!--.*?-->", "",
+               _h54[_h54.index('id="viewNet"'):_h54.index('id="viewTools"')],
+               flags=re.S)
+
+check("① netmon 模块就位且口径写明：只读 / 零外部命令 / 零写 /proc",
+      os.path.isfile(os.path.join(SERVER, "netmon.py")) and
+      "主包红线：只观测 · 不封禁 · 不改防火墙 · 不自动处置。" in _nm54 and
+      "不执行任何系统命令、不写 /proc、不碰防火墙、不产生任何处置动作。" in _nm54 and
+      "⛔ 不做任何启发式猜测、不新增判定口径。" in _nm54)
+
+check("② netmon 源码不含任何外部命令 / 防火墙 / docker CLI 调用",
+      not any(k in _nm54 for k in ("subprocess", "os.system", "popen",
+                                   "iptables", "nft ", "ufw", "firewall-cmd",
+                                   "docker ps", "docker inspect")) and
+      _nm54.count("open(") == 1 and
+      'with open(path, "r", encoding="utf-8", errors="replace") as f:' in _nm54)
+
+check("③ 采集链四步齐备：conntrack → 套接字表 → 进程 fd → 容器 config.v2.json",
+      '"/proc/net/nf_conntrack"' in _nm54 and
+      'for fn, proto in (("tcp", "tcp"), ("tcp6", "tcp6"),' in _nm54 and
+      '("udp", "udp"), ("udp6", "udp6")):' in _nm54 and
+      'target.startswith("socket:[") and target.endswith("]")' in _nm54 and
+      "config.v2.json" in _nm54 and
+      "def _scan_procs(self)" in _nm54 and
+      "def _parse_sock(self" in _nm54 and
+      "def _parse_ct(self" in _nm54)
+
+check("④ 进程归属容忍 SNAT / DNAT：原始与应答五元组各双向尝试",
+      "def _find_socket(self" in _nm54 and
+      "cands = [(lip, lport, rip, rport), (rip, rport, lip, lport)]" in _nm54 and
+      'cands.append((e["rsrc"], e["rsport"], e["rdst"], e["rdport"]))' in _nm54 and
+      'cands.append((e["rdst"], e["rdport"], e["rsrc"], e["rsport"]))' in _nm54)
+
+check("⑤ 本机地址 = 网卡地址 ∪ 各 netns 套接字表本地地址（容器不被误判成转发）",
+      "local = set(self.local_ips())" in _nm54 and
+      "for table in self._sock.values():" in _nm54 and
+      "local.add(key[1])" in _nm54)
+
+check("⑥ 用量落独立 netmon.db，不动 events.db；保留期联动 keep_days",
+      'self.db_path = os.path.join(var_dir, "netmon.db")' in _nm54 and
+      "CREATE TABLE IF NOT EXISTS usage (" in _nm54 and
+      "PRIMARY KEY (bucket, name, kind)" in _nm54 and
+      "events.db" not in _nm54 and
+      "app.netmon.keep_days = app.store.keep_days" in _g54)
+
+check("⑦ 判定交叉只读 events 的 scan / attack，不新增口径",
+      "def ip_verdicts(self, ips, since_ts)" in _st54 and
+      "AND verdict IN ('scan','attack')" in _st54 and
+      'if v == "attack" or ip not in out:' in _st54 and
+      "self.store.ip_verdicts(ips, now - VERDICT_WINDOW)" in _nm54 and
+      "VERDICT_WINDOW = 7 * 86400" in _nm54)
+
+check("⑧ 降级路径：读不到 conntrack 也返 200，绝不 500",
+      'cap["reason"] = "读不到 /proc/net/nf_conntrack（%s）" % (err or "文件不存在")' in _nm54 and
+      "已降级为「按套接字推断」" in _nm54 and
+      "def _from_sockets(self" in _nm54 and
+      '"basis": "socket"' in _nm54 and
+      "读不到连接跟踪，流量用量不可用" in _nm54)
+
+check("⑨ 网关装配四个只读接口，且不提供任何处置入口",
+      "from netmon import NetMon" in _g54 and
+      "self.netmon = NetMon(VAR_DIR, geo=self.geo, store=self.store, log=log," in _g54 and
+      "self.netmon.start()" in _g54 and "self.netmon.close()" in _g54 and
+      all(('if path == "%s"' % p) in _g54 for p in
+          ("/api/net/status", "/api/net/procs", "/api/net/conns", "/api/net/usage")) and
+      "⛔ 不提供任何封禁 / 处置入口，也不返回封禁计数。" in _g54)
+
+check("⑩ 前端第 5 个主 tab 与三张卡片就位（谁在占流量 / 连接明细 / 流量用量）",
+      'data-view="net"' in _h54 and 'id="viewNet"' in _h54 and
+      '<span class="tab-no">04</span>连接与流量' in _h54 and
+      '<span class="tab-no">05</span>' in _h54 and
+      all(('id="%s"' % k) in _h54 for k in
+          ("netProcCard", "netConnCard", "netUsageCard", "netProcList",
+           "netConnBody", "netChart", "netUsageProcs", "netBanner",
+           "netStatusBar")) and
+      "谁在占流量" in _h54 and "连接明细" in _h54 and "流量用量" in _h54)
+
+check("⑪ 连接明细四个子 tab 与十列表头齐备（参考图口径）",
+      all(('data-tab="%s"' % t) in _h54 for t in
+          ("active", "all", "suspect", "threat")) and
+      all(('id="%s"' % k) in _h54 for k in
+          ("netCntActive", "netCntAll", "netCntSuspect", "netCntThreat")) and
+      all(("<th>%s</th>" % c) in _h54 for c in
+          ("方向", "类别", "协议", "本地地址", "远端地址", "归属地",
+           "流量", "连接数", "状态", "进程")))
+
+check("⑫ 前端只在「连接与流量」页轮询，切走即停",
+      "if (S.mainView !== 'net') return;" in _net54 and
+      "function loadNetLight()" in _net54 and
+      "function loadNetUsage()" in _net54 and
+      "function bindNet()" in _j54 and
+      "if (S.mainView === 'net') loadNet(false);" in _j54 and
+      "var VIEW_IDS = ['overview', 'analysis', 'records', 'net', 'tools'];" in _j54)
+
+check("⑬ 前端渲染覆盖参考图三张卡片的全部要素",
+      all(k in _net54 for k in
+          ("function renderNetProcs(d)", "function renderNetConns(d)",
+           "function renderNetBanner(st)", "function renderNetFoot(st)",
+           "function renderNetUsage(d)", "function fmtBytes(n)",
+           "function fmtRate(n)", "function netDirLabel(d)",
+           "function netStateLabel(r)", "function netIcon(kind)",
+           "正在通信", "已断开", "空闲", "连接中")) and
+      "未知进程" in _nm54 and
+      'out: \'出站\', \'in\': \'入站\', lan: \'内网\', fwd: \'转发\'' in _net54)
+
+check("⑭ 图标为内联 SVG，不依赖图标字体或外部资源",
+      "function netIcon(kind)" in _net54 and
+      _net54.count("<svg viewBox=\"0 0 16 16\"") == 3 and
+      "currentColor" in _net54 and
+      not any(k in _net54 for k in ("http://", "https://", "new Image(",
+                                    "@font-face", "iconfont")))
+
+check("⑮ 样式为纯追加：net 相关类全部就位且历史规则未被改写",
+      all(k in _c54 for k in
+          (".net-banner", ".np-row", ".np-ico", ".np-bar", ".np-rate",
+           ".net-table", ".net-dir", ".net-state", ".net-flow",
+           ".net-statusbar", ".net-usage-sum", ".nc-bars", ".nc-col",
+           ".nc-stack", ".nc-down", ".nc-up", ".nup-head", ".nup-row")) and
+      ".views{display:grid;align-items:start}" in _c54 and
+      ".view{grid-area:1/1;min-width:0;" in _c54)
+
+check("⑯ 红线：UI 与接口都不含封禁计数 / 处置入口（只观测）",
+      # 只对 viewNet 区块断言，且先剥掉 HTML 注释 —— 区块里的「封禁」只允许出现在
+      # 「不封禁」的红线注释里，绝不允许是计数、按钮或任何可点入口。
+      "封禁" not in _hv54 and "拉黑" not in _hv54 and "阻断" not in _hv54 and
+      "解封" not in _hv54 and
+      not any(k in _hv54 for k in ('id="btnBan"', "netCntBan", "netFootBan",
+                                   "data-act=\"ban\"", "onclick")) and
+      not any(k in _net54 for k in ("封禁", "拉黑", "阻断", "解封",
+                                    "ban", "block", "firewall", "iptables")) and
+      "只观测，不封禁、不改防火墙、不自动处置 —— 这里没有任何处置入口。" in _h54 and
+      # 参考图 2 底部的「封禁 N」计数明确不实现：状态条只有三项
+      all(('id="%s"' % k) in _hv54 for k in
+          ("netFootIp", "netFootSample", "netFootTime")) and
+      _hv54.count('<span id="netFoot') == 3)
+
+check("⑰ 离线夹具测试齐备且可复现（build/test_netmon_fixture.py）",
+      os.path.isfile(os.path.join(ROOT, "build", "test_netmon_fixture.py")))
+
+# 运行时：真接一次 NetMon（本机无 /proc 时必须走降级路径且不抛错）
+import netmon as _nm_mod54                                     # noqa: E402
+_nm_var54 = tempfile.mkdtemp(prefix="ipsense-netmon-")
+_nm_inst54 = _nm_mod54.NetMon(_nm_var54)
+try:
+    _stt54 = _nm_inst54.status()
+    _prc54 = _nm_inst54.procs(5)
+    _cnn54 = _nm_inst54.conns("all", 10)
+    _usg54 = _nm_inst54.usage("24h", 5)
+    _bad54 = _nm_inst54.conns("bogus", 10)
+    check("⑱ 运行时：四个查询接口在降级环境下全部返回结构化结果（不抛错）",
+          all(k in _stt54 for k in ("ready", "cap", "counts", "interval",
+                                    "total_rate", "keep_days", "bucket")) and
+          "rows" in _prc54 and "total_rate" in _prc54 and
+          all(k in _cnn54 for k in ("tab", "counts", "total", "rows", "cap")) and
+          all(k in _usg54 for k in ("range", "bucket", "points", "total",
+                                    "procs", "available", "reason")) and
+          _bad54["tab"] == "all" and
+          _nm_inst54.cap.get("conntrack") is False and
+          bool(_nm_inst54.cap.get("reason")))
+    _dump54 = json.dumps([_stt54, _prc54, _cnn54, _usg54], ensure_ascii=False)
+    check("⑲ 运行时：返回体不含任何封禁 / 处置字段",
+          not any(k in _dump54 for k in ("封禁", "ban", "block", "firewall",
+                                         "iptables", "nft")))
+finally:
+    _nm_inst54.close()
+    shutil.rmtree(_nm_var54, ignore_errors=True)
 
 print("\n=== 结果：%d 项通过 / %d 项失败 ===" % (ok, len(fail)))
 if fail:

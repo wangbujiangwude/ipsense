@@ -1272,6 +1272,29 @@ class Store(object):
             rows = self.conn.execute(sql, (float(since_ts), int(limit))).fetchall()
         return [(r["ip"], r["raw"]) for r in rows]
 
+    # ---------------- 连接与流量观测 · 判定交叉（只读） ----------------
+    # 供 netmon.py 使用：把「当前活跃连接的远端 IP」与 events 表里已有的
+    # scan / attack 判定做交叉。⛔ 不新增任何判定口径、不做启发式猜测，
+    # 只是把日志侧已经落库的 verdict 查出来给连接表用。
+    def ip_verdicts(self, ips, since_ts):
+        """返回 {ip: 'attack' | 'scan'}；同一 IP 两者都有时取更重的 attack。"""
+        ips = [str(x) for x in (ips or []) if x]
+        if not ips:
+            return {}
+        out = {}
+        step = 400
+        with self.lock:
+            for i in range(0, len(ips), step):
+                chunk = ips[i:i + step]
+                q = ",".join("?" * len(chunk))
+                sql = ("SELECT ip, verdict FROM events WHERE ts>=? AND ip IN (%s) "
+                       "AND verdict IN ('scan','attack') GROUP BY ip, verdict" % q)
+                for r in self.conn.execute(sql, [float(since_ts)] + chunk):
+                    ip, v = r["ip"], r["verdict"]
+                    if v == "attack" or ip not in out:
+                        out[ip] = v
+        return out
+
     def close(self):
         with self.lock:
             self.conn.close()

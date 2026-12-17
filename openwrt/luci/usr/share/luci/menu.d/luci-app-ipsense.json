@@ -1,7 +1,7 @@
 {
   "admin/services/ipsense": {
-    "title": "IP 动态感知",
-    "order": 90,
+    "title": "IP 动态感知（旧入口）",
+    "order": 91,
     "action": {
       "type": "firstchild"
     },

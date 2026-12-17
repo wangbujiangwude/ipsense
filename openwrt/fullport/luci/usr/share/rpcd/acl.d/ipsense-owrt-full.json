@@ -1,0 +1,17 @@
+{
+  "ipsense-owrt-full": {
+    "description": "IP 动态感知（OpenWrt 完整版）服务控制入口",
+    "read": {
+      "uci": [ "ipsense-full" ],
+      "ubus": {
+        "rc": [ "list" ]
+      }
+    },
+    "write": {
+      "uci": [ "ipsense-full" ],
+      "ubus": {
+        "rc": [ "init" ]
+      }
+    }
+  }
+}

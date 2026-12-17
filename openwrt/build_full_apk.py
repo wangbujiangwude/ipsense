@@ -52,7 +52,7 @@ if SIGN_KEY_LOCAL:
     OUT = BUILD / "_openwrt_full_apk_build_signed.json"
 
 _NAME = "ipsense-owrt-full"
-_VERSION = "0.3.1-r1"
+_VERSION = "2.0.2"
 _ARCH = "aarch64_generic"
 REMOTE_ROOT = "/tmp/ipsense-full-build"
 REMOTE_FS = REMOTE_ROOT + "/rootfs"
@@ -114,6 +114,20 @@ def main():
             put("usr/lib/ipsense/ui/" + rel, p.read_bytes(), 0o644)
     put("etc/config/ipsense-full", (FP / "etc" / "config" / "ipsense-full").read_bytes(), 0o644)
     put("etc/init.d/ipsense-full", (FP / "etc" / "init.d" / "ipsense-full").read_bytes(), 0o755)
+
+    # ---- LuCI 入口随主包一起发（装一个包就有菜单 + 服务控制页）----
+    # 文件名故意用 ipsense-owrt-full.* 而不是 luci-app-ipsense.*，
+    # 这样与独立菜单包 luci-app-ipsense 零路径冲突，两包可共存。
+    luci_root = FP / "luci"
+    luci_files = 0
+    if luci_root.is_dir():
+        for p in sorted(luci_root.rglob("*")):
+            if p.is_file():
+                rel = p.relative_to(luci_root).as_posix()
+                put(rel, p.read_bytes(), 0o644)
+                luci_files += 1
+    result["luci_files"] = luci_files
+    assert luci_files >= 3, "LuCI 入口文件缺失（menu.d / acl.d / view）"
 
     # ---------- 2) apk 元数据 ----------
     meta_dir = STAGE / "lib" / "apk" / "packages"
