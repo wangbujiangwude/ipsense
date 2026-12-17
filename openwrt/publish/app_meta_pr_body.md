@@ -25,7 +25,7 @@
 - 菜单 view 静态资源可取（`service.js` / `service-lite.js` / `full.js` / `lite.js`）。
 - 安装前后双服务 8097 / 8099 均 HTTP 200、防火墙归一化哈希不变；`/api/health` 返回 `VERSION = "2.0.2"`。
 - 主包此前已完成 55 API / 15 个 POST-only 真实写入回归（33/33）与 24.10 `.ipk` 实装（16/16）；
-  0.3.1-r1 新增 `/api/dirs` 与 `/api/dirs/create`（共 57），2.0.2 新增 `/api/net/{status,procs,conns,usage}` 四个只读接口（共 61）。
+  目录浏览版新增 `/api/dirs` 与 `/api/dirs/create`（共 57），2.0.2 新增 `/api/net/{status,procs,conns,usage}` 四个只读接口（共 61）。
 
 ## 相关
 
