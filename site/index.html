@@ -855,21 +855,19 @@ footer{border-top:1px solid var(--line);background:var(--surface);padding:52px 0
     <div class="section-head reveal">
       <span class="kicker">Install / 安装</span>
       <h2>按平台导入，打开就能看</h2>
-      <p>飞牛 fnOS 在应用中心「手动安装」导入与架构对应的 .fpk（all / x86_64 / ARM64）；OpenWrt / iStoreOS 用 Release 里的 .apk（25.12）或 .ipk（24.10），装完浏览器打开 <code>http://&lt;路由器IP&gt;:8097/</code> 即可，LuCI 菜单是需另装的独立包（见下方说明）。地图密钥需自行申请，未配置时前端只画坐标散点示意。</p>
+      <p>飞牛 fnOS 在应用中心「手动安装」导入 <code>.fpk</code>（2.0.2 起只发 all 通用包，x86 与 ARM64 通用）；OpenWrt / iStoreOS 用 Release 里的 <code>.apk</code>（25.12）或 <code>.ipk</code>（24.10），完整版与轻量版按设备配置自行选择，两个包各自自带 LuCI 菜单。装完浏览器打开 <code>http://&lt;路由器IP&gt;:8097/</code> 即可。地图密钥需自行申请，未配置时前端只画坐标散点示意。</p>
     </div>
     <div class="install-card reveal">
       <div class="tabs" role="tablist">
-        <button class="on" data-arch="all" role="tab"><em>ALL</em>通用包</button>
-        <button data-arch="x86" role="tab"><em>X86</em>x86_64</button>
-        <button data-arch="arm" role="tab"><em>ARM</em>ARM64</button>
+        <button class="on" data-arch="all" role="tab"><em>ALL</em>通用包 · 2.0.2</button>
       </div>
       <div class="install-body">
         <div>
-          <div class="file-line"><code id="fpkName">ipsense_2.0.0_all.fpk</code><button class="copy" id="copyBtn" type="button">复制文件名</button></div>
-          <p id="fpkDesc">通用包，x86 与 ARM64 设备均可安装；日常升级选它最省事。</p>
-          <a class="btn btn-primary" id="dlBtn" href="https://github.com/wangbujiangwude/ipsense/releases/download/v2.0.0/ipsense_2.0.0_all.fpk" target="_blank" rel="noopener">下载 FPK ↗</a>
+          <div class="file-line"><code id="fpkName">ipsense_2.0.2_all.fpk</code><button class="copy" id="copyBtn" type="button">复制文件名</button></div>
+          <p id="fpkDesc">通用包，x86 与 ARM64 设备均可安装；2.0.2 起只发这一个包，不用再挑架构。</p>
+          <a class="btn btn-primary" id="dlBtn" href="https://github.com/wangbujiangwude/ipsense/releases/download/v2.0.2/ipsense_2.0.2_all.fpk" target="_blank" rel="noopener">下载 FPK ↗</a>
           <div class="upgrade-note"><b>升级提示：</b>fnOS 对已安装应用只校验、不替换文件，从旧版本升级请先卸载再安装；用户数据会保留，新增默认配置只在缺键时写入。</div>
-          <div class="upgrade-note" style="border-left:3px solid var(--accent)"><b>版本说明：</b>本站展示的最新版本为 <code>2.0.2</code>（含简介前置、首次启动打赏引导与动画地球图标，已在真机验证）；当前 GitHub Releases 可下载的安装包仍为 <code>2.0.0</code>。<code>2.0.2</code> 正式安装包将与 OpenWrt / iStoreOS 端同步后一并发布，届时下载链接自动切换，请稍候。</div>
+          <div class="upgrade-note" style="border-left:3px solid var(--accent)"><b>版本说明：</b><code>2.0.2</code> 已发布（含连接与流量观测、简介前置、首次启动打赏引导与动画地球图标，已在真机验证）；本版本只发 all 通用包，x86 与 ARM64 设备装同一个文件即可。OpenWrt / iStoreOS 拆包新版同批发布，见下方说明。</div>
         </div>
         <ol class="install-steps">
           <li><i>01</i>应用中心 → 手动安装 → 导入 FPK</li>
@@ -882,19 +880,45 @@ footer{border-top:1px solid var(--line);background:var(--surface);padding:52px 0
     <div class="install-card reveal" style="margin-top:18px">
       <div class="install-body" style="grid-template-columns:1fr;gap:16px">
         <div>
-          <h3 style="margin:0 0 12px;font-size:16px;font-weight:700">OpenWrt / iStoreOS：装完去哪打开</h3>
+          <h3 style="margin:0 0 12px;font-size:16px;font-weight:700">OpenWrt / iStoreOS：先选包，再装包</h3>
+          <p style="margin:0 0 10px;font-size:13px;line-height:1.8;color:var(--quiet)">
+            2.0.2 起拆成完整版与轻量版两个包，<b>各自自带 LuCI 菜单</b>，按设备配置二选一（也可并存，数据目录独立）：
+          </p>
+          <div style="overflow-x:auto;margin:0 0 14px">
+            <table style="width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.7">
+              <thead>
+                <tr style="text-align:left;color:var(--ink)">
+                  <th style="padding:8px 10px;border-bottom:1px solid var(--line);font-weight:700">包</th>
+                  <th style="padding:8px 10px;border-bottom:1px solid var(--line);font-weight:700">版本 / 端口</th>
+                  <th style="padding:8px 10px;border-bottom:1px solid var(--line);font-weight:700">适合谁</th>
+                </tr>
+              </thead>
+              <tbody style="color:var(--quiet)">
+                <tr>
+                  <td style="padding:8px 10px;border-bottom:1px solid var(--line-soft)"><code>ipsense-owrt-full</code><br>完整版</td>
+                  <td style="padding:8px 10px;border-bottom:1px solid var(--line-soft)"><code>2.0.2</code> · 8097</td>
+                  <td style="padding:8px 10px;border-bottom:1px solid var(--line-soft)">与主包同一套界面（5 tab、61 API、连接与流量观测）；路由性能富余、想看地图与统计选它</td>
+                </tr>
+                <tr>
+                  <td style="padding:8px 10px"><code>ipsense-owrt</code><br>轻量版</td>
+                  <td style="padding:8px 10px"><code>0.3.0-r1</code> · 8099</td>
+                  <td style="padding:8px 10px">Rust 静态单二进制、零运行时依赖；只想要连接记录与预警、设备资源紧张选它（24.10 用 <code>.ipk</code>）</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
           <p style="margin:0 0 8px;font-size:13px;line-height:1.8;color:var(--quiet)">
-            <b>① 装主包</b>　先把 <code>ipsense-signing.rsa.pub</code> 放进 <code>/etc/apk/keys/</code>，
-            再 <code>apk add ipsense-owrt-full-0.3.1-r1-signed.apk</code>；终端输出会直接打印访问地址。
+            <b>① 装包</b>　先把 <code>ipsense-signing.rsa.pub</code> 放进 <code>/etc/apk/keys/</code>，
+            再 <code>apk add ipsense-owrt-full-2.0.2-signed.apk</code>（轻量版为 <code>ipsense-owrt-0.3.0-r1-signed.apk</code>），
+            最后补一条纯包名解 <code>/etc/apk/world</code> 钉住。
           </p>
           <p style="margin:0 0 8px;font-size:13px;line-height:1.8;color:var(--quiet)">
-            <b>② 直接打开</b>　浏览器访问 <code>http://&lt;路由器LAN地址&gt;:8097/</code> 就是完整版界面，
+            <b>② 直接打开</b>　浏览器访问 <code>http://&lt;路由器LAN地址&gt;:8097/</code> 就是完整版界面（轻量版 <code>:8099/</code>），
             不需要 LuCI、不需要重启；LAN 地址可用 <code>uci get network.lan.ipaddr</code> 查。
           </p>
           <p style="margin:0 0 8px;font-size:13px;line-height:1.8;color:var(--quiet)">
-            <b>③ 想要 LuCI 菜单</b>　再装独立包 <code>luci-app-ipsense-0.1.0-r1-signed.apk</code>，
-            重新登录 LuCI 后到「服务 → IP 动态感知」。主包本身不含 LuCI 菜单文件，
-            <b>只装主包不会出现该菜单项</b> —— 这是刻意的分包设计，不是安装失败。
+            <b>③ LuCI 菜单</b>　两个包各自自带菜单，重新登录 LuCI 后到「服务 → IP 动态感知（完整版）/（轻量版）」即可。
+            旧版独立菜单包 <code>luci-app-ipsense-0.1.1-r1-signed.apk</code> 仅作兼容保留，按需可选装。
           </p>
           <div class="upgrade-note" style="margin-top:14px">
             <b>升级提示：</b>同版本号改过内容，已装旧包需先 <code>apk del</code> 再 <code>apk add</code>；
@@ -1168,9 +1192,7 @@ python scripts/mh.py key status</pre>
 <script>
 (function(){
   var DATA={
-    all:{file:'ipsense_2.0.0_all.fpk',desc:'通用包，x86 与 ARM64 设备均可安装；日常升级选它最省事。',url:'https://github.com/wangbujiangwude/ipsense/releases/download/v2.0.0/ipsense_2.0.0_all.fpk'},
-    x86:{file:'ipsense_2.0.0_x86.fpk',desc:'x86_64 设备专用包，与通用包内容一致。',url:'https://github.com/wangbujiangwude/ipsense/releases/download/v2.0.0/ipsense_2.0.0_x86.fpk'},
-    arm:{file:'ipsense_2.0.0_arm.fpk',desc:'ARM64 设备专用包，与通用包内容一致。',url:'https://github.com/wangbujiangwude/ipsense/releases/download/v2.0.0/ipsense_2.0.0_arm.fpk'}
+    all:{file:'ipsense_2.0.2_all.fpk',desc:'通用包，x86 与 ARM64 设备均可安装；2.0.2 起只发这一个包，不用再挑架构。',url:'https://github.com/wangbujiangwude/ipsense/releases/download/v2.0.2/ipsense_2.0.2_all.fpk'}
   };
   var tabs=document.querySelectorAll('.tabs button');
   var nameEl=document.getElementById('fpkName');
